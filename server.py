@@ -98,27 +98,36 @@ def logout():
 # Stream Control
 # ---------------------------------------------------------------------------
 
+TIMER_STATE_FILE = os.path.join(BASE_DIR, 'config', 'timer_state.json')
+
 @app.route('/api/stream/start', methods=['POST'])
 @login_required
 def stream_start():
     cfg = config_store.load()
     if not cfg.get('youtube_stream_key'):
         return jsonify({'success': False, 'error': 'Stream key not configured.'}), 400
+    # Fresh start — clear any saved timer state
+    try:
+        os.remove(TIMER_STATE_FILE)
+    except FileNotFoundError:
+        pass
     ok, msg = pm.start_stream(cfg)
     return jsonify({'success': ok, 'message': msg}), 200 if ok else 409
 
 @app.route('/api/stream/stop', methods=['POST'])
 @login_required
 def stream_stop():
+    # Stop saves the timer state automatically via SIGTERM handler
     ok, msg = pm.stop_stream()
     return jsonify({'success': ok, 'message': msg}), 200 if ok else 409
 
 @app.route('/api/stream/restart', methods=['POST'])
 @login_required
 def stream_restart():
+    # Restart preserves timer state — timer resumes from saved position
     st = pm.get_status()
     if st['state'] in ('running', 'starting'):
-        pm.stop_stream()
+        pm.stop_stream()  # SIGTERM → timer saves state before dying
         time.sleep(2)
     cfg = config_store.load()
     if not cfg.get('youtube_stream_key'):
@@ -159,6 +168,14 @@ def stream_preview():
     with open(sample_status, 'w') as f:
         f.write(f"STUDY: {cfg.get('study_duration_minutes', 50):02d}:00")
 
+    # Write a sample session.txt for the preview
+    total_dur = cfg.get('stream_duration_hours', 11) * 3600 + cfg.get('stream_duration_minutes', 59) * 60
+    cycle_dur = (cfg.get('study_duration_minutes', 50) + cfg.get('break_duration_minutes', 10)) * 60
+    total_cycles = max(1, int(total_dur // cycle_dur))
+    sample_session = os.path.join(BASE_DIR, 'preview_session.txt')
+    with open(sample_session, 'w') as f:
+        f.write(f"1/{total_cycles}")
+
     # Build VF chain
     vf = (
         f"drawtext=textfile={sample_status}:fontfile={font_path}"
@@ -189,6 +206,16 @@ def stream_preview():
             f":fontcolor=white@0.8:borderw=1:bordercolor=black@0.5:x={sx}:y={sy}"
         )
 
+    # Session counter overlay
+    if cfg.get('overlay_session_enabled', True):
+        scx, scy = _overlay_xy(cfg.get('overlay_session_position', 'top-right'))
+        sc_color = cfg.get('overlay_session_color', 'white')
+        vf += (
+            f",drawtext=textfile={sample_session}:fontfile={font_path}"
+            f":fontsize={cfg.get('overlay_session_fontsize', 36)}"
+            f":fontcolor={sc_color}:borderw=2:bordercolor=black:x={scx}:y={scy}"
+        )
+
     cmd = [
         'ffmpeg', '-y', '-v', 'error',
         '-i', video_path,
@@ -213,11 +240,12 @@ def stream_preview():
     except subprocess.TimeoutExpired:
         return jsonify({'success': False, 'error': 'Preview generation timed out'}), 500
 
-    # Cleanup temp file
-    try:
-        os.remove(sample_status)
-    except Exception:
-        pass
+    # Cleanup temp files
+    for tmp in (sample_status, sample_session):
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
 
     return jsonify({
         'success': True,

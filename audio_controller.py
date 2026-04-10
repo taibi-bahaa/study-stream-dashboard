@@ -4,7 +4,7 @@ audio_controller.py — FIFO-based audio pipeline for mode-aware streaming.
 Creates a Linux named pipe (FIFO) at /tmp/audio_pipe that FFmpeg reads
 as its audio source. Dynamically outputs:
   - STUDY mode:  Rain/ambient audio (decoded via streaming FFmpeg subprocess)
-  - BREAK mode:  100% silence
+  - BREAK mode:  Break audio (if configured) or 100% silence
   - ALERT:       Alert sound clip (3 seconds max, pre-decoded into memory)
 
 The pipe's natural backpressure synchronizes output rate with FFmpeg's
@@ -86,10 +86,12 @@ def main():
         cfg = {}
 
     primary_audio = cfg.get('primary_audio', 'rain.mp3')
+    break_audio = cfg.get('break_audio', '')
     alert_sound = cfg.get('alert_sound', 'message-alert.mp3')
     volume = cfg.get('audio_volume', 100) / 100.0
 
     audio_path = os.path.join('media', primary_audio)
+    break_audio_path = os.path.join('media', break_audio) if break_audio else ''
     alert_path = os.path.join('media', alert_sound)
 
     # Validate files
@@ -107,8 +109,18 @@ def main():
         print(f"[AudioCtrl] Warning: Alert file not found: {alert_path}", flush=True)
 
     # Start streaming decoder for the main audio
-    print(f"[AudioCtrl] Starting decoder: {audio_path} (volume: {volume:.2f}x)", flush=True)
+    print(f"[AudioCtrl] Starting study decoder: {audio_path} (volume: {volume:.2f}x)", flush=True)
     decoder = start_decoder(audio_path, volume)
+
+    # Start streaming decoder for break audio (if configured)
+    break_decoder = None
+    if break_audio_path and os.path.exists(break_audio_path):
+        print(f"[AudioCtrl] Starting break decoder: {break_audio_path} (volume: {volume:.2f}x)", flush=True)
+        break_decoder = start_decoder(break_audio_path, volume)
+    else:
+        if break_audio:
+            print(f"[AudioCtrl] Warning: Break audio not found: {break_audio_path}", flush=True)
+        print(f"[AudioCtrl] Break mode: {'break audio' if break_decoder else 'silence'}", flush=True)
 
     # Create FIFO
     if os.path.exists(FIFO_PATH):
@@ -123,6 +135,11 @@ def main():
             decoder.kill()
         except Exception:
             pass
+        if break_decoder:
+            try:
+                break_decoder.kill()
+            except Exception:
+                pass
         try:
             os.remove(FIFO_PATH)
         except Exception:
@@ -196,8 +213,21 @@ def main():
                         chunk = SILENCE
 
                 else:
-                    # BREAK = 100% silence
-                    chunk = SILENCE
+                    # BREAK = break audio or silence
+                    if break_decoder:
+                        chunk = break_decoder.stdout.read(CHUNK_SIZE)
+                        if not chunk or len(chunk) < CHUNK_SIZE:
+                            print("[AudioCtrl] Break decoder ended. Restarting...", flush=True)
+                            try:
+                                break_decoder.kill()
+                            except Exception:
+                                pass
+                            break_decoder = start_decoder(break_audio_path, volume)
+                            chunk = break_decoder.stdout.read(CHUNK_SIZE)
+                        if not chunk:
+                            chunk = SILENCE
+                    else:
+                        chunk = SILENCE
 
                 # Write to the FIFO (backpressure from FFmpeg controls the rate)
                 os.write(pipe_fd, chunk)

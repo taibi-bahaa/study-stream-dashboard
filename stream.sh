@@ -41,6 +41,10 @@ try:
         'OVERLAY_SOCIAL': c.get('overlay_social',''),
         'OVERLAY_SOCIAL_POS': c.get('overlay_social_position','bottom-right'),
         'OVERLAY_SOCIAL_FS': c.get('overlay_social_fontsize',20),
+        'SESSION_ENABLED': c.get('overlay_session_enabled',True),
+        'SESSION_POS': c.get('overlay_session_position','top-right'),
+        'SESSION_FS': c.get('overlay_session_fontsize',36),
+        'SESSION_COLOR': c.get('overlay_session_color','white'),
     }
     for k,v in kv.items():
         print(f\"{k}='{v}'\")
@@ -116,6 +120,20 @@ build_vf() {
         VF="${VF},drawtext=text='${OVERLAY_SOCIAL}':fontfile=media/font.ttf"
         VF="${VF}:fontsize=${OVERLAY_SOCIAL_FS:-20}:fontcolor=white@0.8"
         VF="${VF}:borderw=1:bordercolor=black@0.5:x=${SX}:y=${SY}"
+    fi
+
+    # Session counter overlay (reads from session.txt with reload)
+    if [ "$SESSION_ENABLED" = "True" ] || [ "$SESSION_ENABLED" = "true" ]; then
+        local CX CY
+        case "$SESSION_POS" in
+            top-left)     CX="20"; CY="20" ;;
+            bottom-left)  CX="20"; CY="h-text_h-20" ;;
+            bottom-right) CX="w-text_w-20"; CY="h-text_h-20" ;;
+            *)            CX="w-text_w-20"; CY="20" ;;
+        esac
+        VF="${VF},drawtext=textfile=session.txt:reload=1:fontfile=media/font.ttf"
+        VF="${VF}:fontsize=${SESSION_FS:-36}:fontcolor=${SESSION_COLOR:-white}"
+        VF="${VF}:borderw=2:bordercolor=black:x=${CX}:y=${CY}"
     fi
 
     echo "$VF"

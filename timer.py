@@ -32,6 +32,9 @@ STATUS_TMP = 'status.tmp'
 MODE_FILE = 'mode.txt'
 MODE_TMP = 'mode.tmp'
 DONE_FLAG = 'stream_done.flag'
+TIMER_STATE = 'config/timer_state.json'
+SESSION_FILE = 'session.txt'
+SESSION_TMP = 'session.tmp'
 
 
 def format_time(seconds):
@@ -72,6 +75,33 @@ def atomic_write(filepath, tmp_path, content):
     os.replace(tmp_path, filepath)
 
 
+def save_timer_state(elapsed):
+    """Persist elapsed seconds so the timer can resume after restart."""
+    try:
+        os.makedirs('config', exist_ok=True)
+        with open(TIMER_STATE, 'w') as f:
+            json.dump({'elapsed': round(elapsed, 1)}, f)
+    except Exception:
+        pass
+
+
+def load_timer_state():
+    """Load saved elapsed seconds. Returns 0 if no state file."""
+    try:
+        with open(TIMER_STATE, 'r') as f:
+            return json.load(f).get('elapsed', 0)
+    except (FileNotFoundError, json.JSONDecodeError, IOError):
+        return 0
+
+
+def clear_timer_state():
+    """Delete the state file (fresh start)."""
+    try:
+        os.remove(TIMER_STATE)
+    except FileNotFoundError:
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser(description='Pomodoro Timer Daemon')
     parser.add_argument('--config', default='config/settings.json')
@@ -100,16 +130,27 @@ def main():
         if os.path.exists(f):
             os.remove(f)
 
-    # Graceful shutdown
+    # Graceful shutdown — save state before exiting
     def shutdown(sig, frame):
-        print("\n[Timer] Signal received. Shutting down.", flush=True)
+        elapsed = time.time() - start_time
+        save_timer_state(elapsed)
+        print(f"\n[Timer] Shutdown. State saved at {format_time(elapsed)}.", flush=True)
         sys.exit(0)
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 
-    start_time = time.time()
+    # Check for resume state
+    saved_elapsed = load_timer_state()
+    if saved_elapsed > 0 and saved_elapsed < total_dur:
+        start_time = time.time() - saved_elapsed
+        print(f"  ▶ Resuming from {format_time(saved_elapsed)}", flush=True)
+    else:
+        start_time = time.time()
+        print(f"  ▶ Fresh start", flush=True)
+
     prev_base_mode = None
     alert_start_time = None
+    save_counter = 0
 
     while True:
         now = time.time()
@@ -121,6 +162,7 @@ def main():
             atomic_write(STATUS_FILE, STATUS_TMP, "COMPLETE")
             atomic_write(MODE_FILE, MODE_TMP, "COMPLETE")
             open(DONE_FLAG, 'w').close()
+            clear_timer_state()  # Clean slate for next run
             print("\n*** Stream duration reached! Shutting down. ***", flush=True)
             break
 
@@ -157,6 +199,10 @@ def main():
         # Write mode.txt (for audio_controller.py)
         atomic_write(MODE_FILE, MODE_TMP, effective_mode)
 
+        # Write session.txt (for FFmpeg session counter overlay)
+        session_text = f"{current_cycle}/{total_cycles}"
+        atomic_write(SESSION_FILE, SESSION_TMP, session_text)
+
         # Stdout logging
         mode_indicator = " 🔔" if effective_mode.startswith("ALERT") else ""
         print(
@@ -165,6 +211,12 @@ def main():
             f"→ {status_text}{mode_indicator}  [mode: {effective_mode}]",
             flush=True,
         )
+
+        # Save state every 10 seconds (for resume on restart)
+        save_counter += 1
+        if save_counter >= 10:
+            save_timer_state(elapsed)
+            save_counter = 0
 
         # Sleep until next second boundary (prevents cumulative drift)
         sleep_time = 1.0 - ((time.time() - start_time) % 1.0)

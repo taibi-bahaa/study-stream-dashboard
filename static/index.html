@@ -288,7 +288,7 @@
                         </div>
                         <div class="ig" style="margin:0">
                             <label>🎵 Break Audio</label>
-                            <select id="mx-ba" disabled><option value="">🔇 100% Silent</option></select>
+                            <select id="mx-ba"><option value="">🔇 100% Silent</option></select>
                         </div>
                     </div>
                     <div class="mx-title" style="margin-top:14px"><span class="mx-icon">🔔</span> Transitions</div>
@@ -372,6 +372,16 @@
                 </div>
                 <div class="ig"><label for="osfs">Social Font Size</label><input type="number" id="osfs" min="8" max="100" value="20"></div>
 
+                <div class="sdiv">🗓️ Session Counter</div>
+                <div class="ig"><label for="ose">Enabled</label>
+                    <select id="ose"><option value="true">Yes</option><option value="false">No</option></select>
+                </div>
+                <div class="ig"><label for="ospos">Position</label>
+                    <select id="ospos"><option value="top-right">Top Right</option><option value="top-left">Top Left</option><option value="bottom-left">Bottom Left</option><option value="bottom-right">Bottom Right</option></select>
+                </div>
+                <div class="ig"><label for="osfs2">Font Size</label><input type="number" id="osfs2" min="8" max="120" value="36"></div>
+                <div class="ig"><label for="osc">Color</label><input type="text" id="osc" value="white" placeholder="white, #06b6d4"></div>
+
                 <div class="ig full" style="margin-top:6px">
                     <button class="btn btn-a btn-full" onclick="saveCfg()">💾 Save Settings</button>
                     <p style="font-size:.7rem;color:var(--t3);margin-top:8px;text-align:center">Settings apply on the next stream start / restart.</p>
@@ -443,7 +453,7 @@ function buildTimeline(cfg){
     const totalMin=(cfg.stream_duration_hours||11)*60+(cfg.stream_duration_minutes||59);
     const cycle=study+brk,cycles=Math.floor(totalMin/cycle),alert=0.05;
     const sv=cfg.primary_video||'loop.mp4',sa=cfg.primary_audio||'rain.mp3';
-    const bv=cfg.break_video||sv,vol=cfg.audio_volume||100;
+    const bv=cfg.break_video||sv,ba=cfg.break_audio||'',vol=cfg.audio_volume||100;
     const track=document.getElementById('tl-track');
     track.innerHTML='';
     const totalUnits=cycles*(study+brk+alert*2);
@@ -457,7 +467,7 @@ function buildTimeline(cfg){
         track.appendChild(a1);
         // Break segment
         const bs=document.createElement('div');bs.className='timeline-seg break-seg';bs.style.flex=brk;
-        bs.innerHTML=`<span class="seg-label">☕ Break ${brk}m</span><span class="seg-detail">🔇 Silent</span>`;
+        bs.innerHTML=`<span class="seg-label">☕ Break ${brk}m</span><span class="seg-detail">${ba?'🎵 '+ba:'🔇 Silent'}</span>`;
         track.appendChild(bs);
         // Alert
         if(i<cycles-1){const a2=document.createElement('div');a2.className='timeline-seg alert-seg';a2.innerHTML='<span class="seg-label">🔔</span>';track.appendChild(a2)}
@@ -470,14 +480,14 @@ function buildTimeline(cfg){
 /* MIXER */
 async function loadMix(){try{const[mr,cr]=await Promise.all([fetch('/api/media/categorized'),fetch('/api/config')]);const m=await mr.json(),c=await cr.json();
 popSel('mx-sv',m.videos,c.primary_video);popSel('mx-sa',m.audio,c.primary_audio);
-popSel('mx-bv',m.videos,c.break_video,'Same as Study');popSel('mx-alert',m.audio,c.alert_sound);
+popSel('mx-bv',m.videos,c.break_video,'Same as Study');popSel('mx-ba',m.audio,c.break_audio,'100% Silent');popSel('mx-alert',m.audio,c.alert_sound);
 document.getElementById('mx-vol').value=c.audio_volume||100;updVol(c.audio_volume||100);
 buildTimeline(c)}catch(e){console.error('Mixer load failed',e)}}
 function popSel(id,items,sel,emptyLabel){const s=document.getElementById(id);s.innerHTML='';if(emptyLabel){const o=document.createElement('option');o.value='';o.textContent='— '+emptyLabel+' —';s.appendChild(o)}
 if(!items||!items.length){if(!emptyLabel){s.innerHTML='<option value="">— No files —</option>'}return}
 items.forEach(f=>{const o=document.createElement('option');o.value=f.name;o.textContent=`${f.name}  (${f.size_human})`;if(f.name===sel)o.selected=true;s.appendChild(o)})}
 function updVol(v){const e=document.getElementById('vol-d');e.textContent=v+'%';e.className='vol-val '+(v<25?'lo':v<=100?'norm':v<=150?'hi':'max')}
-async function saveMix(){const p={primary_video:document.getElementById('mx-sv').value,primary_audio:document.getElementById('mx-sa').value,audio_volume:parseInt(document.getElementById('mx-vol').value)||100,break_video:document.getElementById('mx-bv').value,alert_sound:document.getElementById('mx-alert').value};
+async function saveMix(){const p={primary_video:document.getElementById('mx-sv').value,primary_audio:document.getElementById('mx-sa').value,audio_volume:parseInt(document.getElementById('mx-vol').value)||100,break_video:document.getElementById('mx-bv').value,break_audio:document.getElementById('mx-ba').value,alert_sound:document.getElementById('mx-alert').value};
 if(!p.primary_video){toast('Select a study video','error');return}if(!p.primary_audio){toast('Select study audio','error');return}
 try{const r=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});const d=await r.json();if(d.success){toast('Mix applied!','success');buildTimeline(d.config||p)}else toast('Failed','error')}catch(e){toast('Connection error','error')}}
 
@@ -570,8 +580,12 @@ document.getElementById('ocfs').value=c.overlay_channel_fontsize||24;
 document.getElementById('os').value=c.overlay_social||'';
 document.getElementById('osp').value=c.overlay_social_position||'bottom-right';
 document.getElementById('osfs').value=c.overlay_social_fontsize||20;
+document.getElementById('ose').value=c.overlay_session_enabled===false?'false':'true';
+document.getElementById('ospos').value=c.overlay_session_position||'top-right';
+document.getElementById('osfs2').value=c.overlay_session_fontsize||36;
+document.getElementById('osc').value=c.overlay_session_color||'white';
 buildTimeline(c)}catch(e){toast('Failed to load settings','error')}}
-async function saveCfg(){const p={youtube_stream_key:document.getElementById('ck').value.trim(),study_duration_minutes:parseInt(document.getElementById('cs').value)||50,break_duration_minutes:parseInt(document.getElementById('cb').value)||10,stream_duration_hours:parseInt(document.getElementById('ch').value)||11,stream_duration_minutes:parseInt(document.getElementById('cm').value)||59,font_size:parseInt(document.getElementById('cfs').value)||72,font_color:document.getElementById('cfc').value.trim()||'white',timer_border_width:parseInt(document.getElementById('cbw').value)||2,timer_border_color:document.getElementById('cbc').value.trim()||'black',timer_position_y:parseInt(document.getElementById('cty').value)||100,overlay_channel_name:document.getElementById('ocn').value.trim(),overlay_channel_position:document.getElementById('ocp').value,overlay_channel_fontsize:parseInt(document.getElementById('ocfs').value)||24,overlay_social:document.getElementById('os').value.trim(),overlay_social_position:document.getElementById('osp').value,overlay_social_fontsize:parseInt(document.getElementById('osfs').value)||20};
+async function saveCfg(){const p={youtube_stream_key:document.getElementById('ck').value.trim(),study_duration_minutes:parseInt(document.getElementById('cs').value)||50,break_duration_minutes:parseInt(document.getElementById('cb').value)||10,stream_duration_hours:parseInt(document.getElementById('ch').value)||11,stream_duration_minutes:parseInt(document.getElementById('cm').value)||59,font_size:parseInt(document.getElementById('cfs').value)||72,font_color:document.getElementById('cfc').value.trim()||'white',timer_border_width:parseInt(document.getElementById('cbw').value)||2,timer_border_color:document.getElementById('cbc').value.trim()||'black',timer_position_y:parseInt(document.getElementById('cty').value)||100,overlay_channel_name:document.getElementById('ocn').value.trim(),overlay_channel_position:document.getElementById('ocp').value,overlay_channel_fontsize:parseInt(document.getElementById('ocfs').value)||24,overlay_social:document.getElementById('os').value.trim(),overlay_social_position:document.getElementById('osp').value,overlay_social_fontsize:parseInt(document.getElementById('osfs').value)||20,overlay_session_enabled:document.getElementById('ose').value==='true',overlay_session_position:document.getElementById('ospos').value,overlay_session_fontsize:parseInt(document.getElementById('osfs2').value)||36,overlay_session_color:document.getElementById('osc').value.trim()||'white'};
 try{const r=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});const d=await r.json();if(d.success){toast('Settings saved!','success');buildTimeline(d.config||p)}else toast('Failed','error')}catch(e){toast('Connection error','error')}}
 
 /* UTIL */

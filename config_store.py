@@ -30,6 +30,7 @@ DEFAULTS = {
     'audio_volume': 100,
     # Break Mode
     'break_video': '',            # Empty = same as primary_video
+    'break_audio': '',            # Empty = 100% silence
     # Alert
     'alert_sound': 'message-alert.mp3',
     # Text Overlays
@@ -39,6 +40,11 @@ DEFAULTS = {
     'overlay_social': '',
     'overlay_social_position': 'bottom-right',
     'overlay_social_fontsize': 20,
+    # Session counter overlay
+    'overlay_session_enabled': True,
+    'overlay_session_position': 'top-right',
+    'overlay_session_fontsize': 36,
+    'overlay_session_color': 'white',
 }
 
 
