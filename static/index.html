@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StudyWithMe — Control Center</title>
+    <meta name="description" content="Professional admin dashboard for the StudyWithMe headless YouTube Live streaming service.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+    <style>
+        *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+        :root{
+            --bg:#060911;--bg-card:rgba(15,20,35,.65);--bg-input:rgba(255,255,255,.04);
+            --bg-input-f:rgba(255,255,255,.07);--bg-hover:rgba(255,255,255,.03);
+            --bdr:rgba(255,255,255,.07);--bdr-f:rgba(6,182,212,.5);
+            --accent:#06b6d4;--accent-d:rgba(6,182,212,.15);
+            --ok:#10b981;--ok-d:rgba(16,185,129,.12);
+            --err:#ef4444;--err-d:rgba(239,68,68,.12);
+            --warn:#f59e0b;--warn-d:rgba(245,158,11,.12);
+            --purple:#8b5cf6;--purple-d:rgba(139,92,246,.12);
+            --t1:#f1f5f9;--t2:#94a3b8;--t3:#64748b;
+            --r:14px;--rs:10px;
+            --sans:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;
+            --mono:'JetBrains Mono','Fira Code',monospace;
+            --shadow:0 8px 32px rgba(0,0,0,.35);
+        }
+        body{font-family:var(--sans);background:var(--bg);color:var(--t1);min-height:100vh;line-height:1.5}
+        body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse 80% 60% at 15% -10%,rgba(6,182,212,.07) 0%,transparent 60%),radial-gradient(ellipse 70% 50% at 85% 110%,rgba(139,92,246,.05) 0%,transparent 60%);pointer-events:none;z-index:0}
+
+        /* LOGIN */
+        #login-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:var(--bg);transition:opacity .4s,visibility .4s}
+        #login-overlay.hidden{opacity:0;visibility:hidden;pointer-events:none}
+        .login-card{width:100%;max-width:420px;padding:44px 40px;background:var(--bg-card);backdrop-filter:blur(24px);border:1px solid var(--bdr);border-radius:20px;box-shadow:var(--shadow)}
+        .login-header{text-align:center;margin-bottom:36px}
+        .login-header .brand-icon{width:56px;height:56px;background:linear-gradient(135deg,var(--accent),var(--purple));border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:1.6rem;margin:0 auto 16px;box-shadow:0 4px 20px var(--accent-d)}
+        .login-header h1{font-size:1.4rem;font-weight:700;letter-spacing:-.02em}
+        .login-header p{color:var(--t3);font-size:.85rem;margin-top:4px}
+
+        /* INPUTS */
+        .ig{position:relative;margin-bottom:16px;text-align:left}
+        .ig label{display:block;font-size:.7rem;font-weight:600;color:var(--t3);margin-bottom:6px;letter-spacing:.06em;text-transform:uppercase}
+        input[type=text],input[type=password],input[type=number],input[type=email],select{width:100%;padding:12px 16px;background:var(--bg-input);border:1px solid var(--bdr);border-radius:var(--rs);color:var(--t1);font-family:var(--sans);font-size:.88rem;outline:none;transition:all .2s;-webkit-appearance:none}
+        input:focus,select:focus{background:var(--bg-input-f);border-color:var(--bdr-f);box-shadow:0 0 0 3px var(--accent-d)}
+        input[type=number]{font-family:var(--mono)}
+        select{cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M6 8L1 3h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;padding-right:36px}
+
+        /* BUTTONS */
+        .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 22px;border:1px solid transparent;border-radius:var(--rs);font-family:var(--sans);font-size:.85rem;font-weight:600;cursor:pointer;transition:all .2s;white-space:nowrap}
+        .btn:active{transform:scale(.97)}.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+        .btn-a{background:var(--accent);color:#000}.btn-a:hover:not(:disabled){background:#22d3ee;box-shadow:0 0 20px var(--accent-d)}
+        .btn-ok{background:var(--ok-d);color:var(--ok);border-color:rgba(16,185,129,.2)}.btn-ok:hover:not(:disabled){background:rgba(16,185,129,.2)}
+        .btn-err{background:var(--err-d);color:var(--err);border-color:rgba(239,68,68,.2)}.btn-err:hover:not(:disabled){background:rgba(239,68,68,.2)}
+        .btn-w{background:var(--warn-d);color:var(--warn);border-color:rgba(245,158,11,.2)}.btn-w:hover:not(:disabled){background:rgba(245,158,11,.2)}
+        .btn-p{background:var(--purple-d);color:var(--purple);border-color:rgba(139,92,246,.2)}.btn-p:hover:not(:disabled){background:rgba(139,92,246,.2)}
+        .btn-g{background:transparent;color:var(--t2);border-color:var(--bdr)}.btn-g:hover:not(:disabled){background:var(--bg-hover);color:var(--t1)}
+        .btn-full{width:100%}.btn-sm{padding:6px 14px;font-size:.75rem}
+
+        /* LAYOUT */
+        #dashboard{display:none;position:relative;z-index:1}
+        #dashboard.visible{display:block}
+        .header{display:flex;align-items:center;justify-content:space-between;padding:18px 32px;border-bottom:1px solid var(--bdr);background:rgba(6,9,17,.85);backdrop-filter:blur(12px);position:sticky;top:0;z-index:100}
+        .hl{display:flex;align-items:center;gap:14px}
+        .hl h1{font-size:1.1rem;font-weight:700;letter-spacing:-.01em}
+        .badge{font-size:.65rem;padding:3px 10px;border-radius:20px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+        .hr{display:flex;align-items:center;gap:12px}
+        .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:24px 32px;max-width:1440px;margin:0 auto}
+        .fw{grid-column:1/-1}
+
+        /* CARDS */
+        .card{background:var(--bg-card);backdrop-filter:blur(16px);border:1px solid var(--bdr);border-radius:var(--r);padding:24px;box-shadow:var(--shadow);transition:border-color .3s}
+        .card:hover{border-color:rgba(255,255,255,.1)}
+        .card.glow{border-color:rgba(16,185,129,.25);box-shadow:0 0 30px rgba(16,185,129,.06)}
+        .ct{font-size:.68rem;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.1em;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between}
+        .cti{margin-right:8px;font-size:.85rem}
+
+        /* STATUS */
+        .sh{text-align:center;padding:12px 0 18px}
+        .si{display:inline-flex;align-items:center;gap:10px;font-size:1.05rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+        .sd{width:10px;height:10px;border-radius:50%;background:var(--t3);transition:all .3s}
+        .sd.run{background:var(--ok);box-shadow:0 0 12px var(--ok);animation:pd 2s infinite}
+        .sd.stop{background:var(--warn);box-shadow:0 0 12px var(--warn)}
+        @keyframes pd{0%,100%{opacity:1}50%{opacity:.4}}
+        .sm{font-size:.78rem;color:var(--t3);font-family:var(--mono)}.sm span{color:var(--t2)}
+        .sbs{display:flex;gap:10px;justify-content:center;margin-top:18px}
+
+        /* TELEMETRY */
+        .td{font-family:var(--mono);font-size:2.2rem;font-weight:700;text-align:center;padding:16px 0;letter-spacing:.02em;transition:color .3s}
+        .td.study{color:var(--accent);text-shadow:0 0 30px var(--accent-d)}
+        .td.break{color:var(--ok);text-shadow:0 0 30px var(--ok-d)}
+        .td.idle{color:var(--t3)}
+        .tr{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--bdr);font-size:.8rem}
+        .tr .l{color:var(--t3)}.tr .v{color:var(--t2);font-family:var(--mono);font-weight:500}
+
+        /* TIMELINE */
+        .timeline-track{display:flex;border-radius:8px;overflow:hidden;height:56px;background:rgba(255,255,255,.02);border:1px solid var(--bdr)}
+        .timeline-seg{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 8px;overflow:hidden;transition:all .3s}
+        .timeline-seg.study-seg{background:var(--accent-d);border-right:1px solid rgba(6,182,212,.2)}
+        .timeline-seg.alert-seg{background:var(--warn-d);min-width:24px;flex-shrink:0}
+        .timeline-seg.break-seg{background:var(--ok-d);border-right:1px solid rgba(16,185,129,.2)}
+        .timeline-seg .seg-label{font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+        .timeline-seg.study-seg .seg-label{color:var(--accent)}
+        .timeline-seg.alert-seg .seg-label{color:var(--warn)}
+        .timeline-seg.break-seg .seg-label{color:var(--ok)}
+        .timeline-seg .seg-detail{font-size:.58rem;color:var(--t3);white-space:nowrap;margin-top:2px}
+        .timeline-info{margin-top:12px;font-size:.78rem;color:var(--t3);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+        .timeline-info span{font-family:var(--mono);color:var(--t2)}
+
+        /* MIXER */
+        .mx-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+        .mx-section{border:1px solid var(--bdr);border-radius:var(--rs);padding:18px;background:rgba(255,255,255,.02);transition:border-color .2s}
+        .mx-section:hover{border-color:rgba(255,255,255,.12)}
+        .mx-title{display:flex;align-items:center;gap:8px;font-size:.72rem;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:14px}
+        .mx-icon{font-size:1.1rem}
+        .mx-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+        .mx-row.single{grid-template-columns:1fr}
+
+        /* VOLUME */
+        .vol-wrap{padding-top:4px}
+        .vol-val{text-align:center;font-family:var(--mono);font-size:1.6rem;font-weight:700;margin-bottom:10px;transition:color .2s}
+        .vol-val.lo{color:var(--t3)}.vol-val.norm{color:var(--ok)}.vol-val.hi{color:var(--warn)}.vol-val.max{color:var(--err)}
+        input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:3px;background:linear-gradient(to right,var(--t3) 0%,var(--ok) 25%,var(--ok) 50%,var(--warn) 75%,var(--err) 100%);outline:none;cursor:pointer;border:none;padding:0}
+        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--t1);box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:grab;transition:transform .15s}
+        input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.15)}
+        input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:none;background:var(--t1);box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:grab}
+        .vol-marks{display:flex;justify-content:space-between;font-size:.6rem;color:var(--t3);margin-top:6px;font-family:var(--mono)}
+        .mx-foot{display:flex;align-items:center;justify-content:space-between;margin-top:18px;padding-top:16px;border-top:1px solid var(--bdr)}
+        .mx-note{font-size:.72rem;color:var(--t3)}
+
+        /* PREVIEW */
+        .preview-area{display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap}
+        .preview-controls{display:flex;flex-direction:column;gap:10px;min-width:180px}
+        .preview-video{flex:1;min-width:300px}
+        .preview-video video{width:100%;border-radius:var(--rs);border:1px solid var(--bdr);background:#000;display:none}
+        .preview-video video.show{display:block}
+        .preview-placeholder{width:100%;aspect-ratio:16/9;border-radius:var(--rs);border:2px dashed var(--bdr);display:flex;align-items:center;justify-content:center;color:var(--t3);font-size:.85rem;background:rgba(0,0,0,.2)}
+        .preview-spinner{display:none;color:var(--accent);font-size:.8rem;text-align:center;padding:10px 0}
+
+        /* LOGS */
+        .lc{background:#080b14;border:1px solid var(--bdr);border-radius:var(--rs);height:280px;overflow-y:auto;padding:14px;font-family:var(--mono);font-size:.73rem;line-height:1.7;color:var(--t2);scroll-behavior:smooth}
+        .lc::-webkit-scrollbar{width:5px}.lc::-webkit-scrollbar-track{background:transparent}.lc::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:3px}
+        .ll{white-space:pre-wrap;word-break:break-all}.ll.e{color:var(--err)}.ll.s{color:var(--ok)}.ll.sys{color:var(--accent)}
+
+        /* MEDIA */
+        .fl{list-style:none}
+        .fi{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--bdr);transition:background .15s}
+        .fi:hover{background:var(--bg-hover)}.fi:last-child{border-bottom:none}
+        .finfo{display:flex;align-items:center;gap:12px}
+        .fic{font-size:1.2rem}.fn{font-weight:500;font-size:.85rem}.fs{font-size:.72rem;color:var(--t3);font-family:var(--mono)}
+        .fd{background:none;border:none;color:var(--t3);cursor:pointer;padding:5px;border-radius:6px;font-size:.95rem;transition:all .15s}
+        .fd:hover{color:var(--err);background:var(--err-d)}
+        .dz{border:2px dashed var(--bdr);border-radius:var(--rs);padding:24px;text-align:center;color:var(--t3);font-size:.82rem;cursor:pointer;transition:all .25s;margin-top:12px}
+        .dz:hover,.dz.over{border-color:var(--accent);background:var(--accent-d);color:var(--accent)}
+        .dz input{display:none}
+        .dzh{font-size:.7rem;color:var(--t3);margin-top:4px}
+        .empty{text-align:center;padding:24px;color:var(--t3);font-size:.82rem}
+
+        /* SETTINGS */
+        .sg{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+        .sg .full{grid-column:1/-1}
+        .sdiv{grid-column:1/-1;font-size:.65rem;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.1em;padding:10px 0 2px;margin-top:4px;border-top:1px solid var(--bdr)}
+
+        /* TOAST */
+        .toast{position:fixed;bottom:28px;right:28px;padding:14px 22px;border-radius:var(--rs);font-size:.84rem;font-weight:500;z-index:2000;transform:translateY(100px);opacity:0;transition:all .35s cubic-bezier(.34,1.56,.64,1);max-width:420px}
+        .toast.vis{transform:translateY(0);opacity:1}
+        .toast.success{background:var(--ok-d);color:var(--ok);border:1px solid rgba(16,185,129,.2)}
+        .toast.error{background:var(--err-d);color:var(--err);border:1px solid rgba(239,68,68,.2)}
+
+        @media(max-width:1000px){.mx-grid{grid-template-columns:1fr}.preview-area{flex-direction:column}}
+        @media(max-width:900px){.grid{grid-template-columns:1fr;padding:16px}.header{padding:14px 16px}.sg{grid-template-columns:1fr}.mx-row{grid-template-columns:1fr}}
+    </style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-overlay">
+    <div class="login-card">
+        <div class="login-header">
+            <div class="brand-icon">📡</div>
+            <h1>StudyWithMe</h1>
+            <p>Sign in to your Control Center</p>
+        </div>
+        <div class="ig" id="email-group">
+            <label for="login-email">Admin Email</label>
+            <input type="email" id="login-email" placeholder="admin@example.com" onkeydown="if(event.key==='Enter')document.getElementById('login-password').focus()">
+        </div>
+        <div class="ig">
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" placeholder="Enter your password" onkeydown="if(event.key==='Enter')doLogin()">
+        </div>
+        <p id="login-error" style="color:var(--err);font-size:.8rem;margin-bottom:14px;display:none"></p>
+        <button class="btn btn-a btn-full" id="login-btn" onclick="doLogin()">Sign In</button>
+        <p style="text-align:center;font-size:.72rem;color:var(--t3);margin-top:16px">Protected by session-based authentication</p>
+    </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+    <header class="header">
+        <div class="hl">
+            <h1>📡 StudyWithMe</h1>
+            <span class="badge" style="background:var(--accent-d);color:var(--accent)">CONTROL CENTER</span>
+        </div>
+        <div class="hr">
+            <span style="font-size:.75rem;color:var(--t3)" id="hst">Stream Idle</span>
+            <button class="btn btn-g btn-sm" onclick="doLogout()">Logout</button>
+        </div>
+    </header>
+
+    <div class="grid">
+
+        <!-- ROW 1: Status + Telemetry -->
+        <div class="card" id="status-card">
+            <div class="ct"><span><span class="cti">⚡</span>Stream Status</span></div>
+            <div class="sh">
+                <div class="si"><div class="sd" id="sd"></div><span id="sl">IDLE</span></div>
+                <div class="sm">PID: <span id="sp">—</span> | Uptime: <span id="su">—</span></div>
+            </div>
+            <div class="sbs">
+                <button class="btn btn-ok" id="bs" onclick="sStart()">▶ Start</button>
+                <button class="btn btn-err" id="bt" onclick="sStop()" disabled>■ Stop</button>
+                <button class="btn btn-w" id="br" onclick="sRestart()" disabled>↻ Restart</button>
+            </div>
+        </div>
+        <div class="card">
+            <div class="ct"><span><span class="cti">📊</span>Live Telemetry</span></div>
+            <div class="td idle" id="timer-d">—</div>
+            <div class="tr"><span class="l">Stream Uptime</span><span class="v" id="tu">—</span></div>
+            <div class="tr"><span class="l">State</span><span class="v" id="ts">idle</span></div>
+            <div class="tr"><span class="l">Process ID</span><span class="v" id="tp">—</span></div>
+        </div>
+
+        <!-- ROW 2: Timeline -->
+        <div class="card fw">
+            <div class="ct"><span><span class="cti">📐</span>Stream Timeline</span></div>
+            <div class="timeline-track" id="tl-track"></div>
+            <div class="timeline-info" id="tl-info"></div>
+        </div>
+
+        <!-- ROW 3: Mixer -->
+        <div class="card fw">
+            <div class="ct">
+                <span><span class="cti">🎛️</span>Stream Mixer</span>
+            </div>
+            <div class="mx-grid">
+                <!-- Study Mode -->
+                <div class="mx-section">
+                    <div class="mx-title"><span class="mx-icon">📖</span> Study Mode</div>
+                    <div class="mx-row">
+                        <div class="ig" style="margin:0"><label>🎬 Video</label><select id="mx-sv"></select></div>
+                        <div class="ig" style="margin:0"><label>🎵 Audio</label><select id="mx-sa"></select></div>
+                    </div>
+                    <div class="ig" style="margin:0">
+                        <label>🔊 Master Volume</label>
+                        <div class="vol-wrap">
+                            <div class="vol-val norm" id="vol-d">100%</div>
+                            <input type="range" id="mx-vol" min="0" max="200" value="100" oninput="updVol(this.value)">
+                            <div class="vol-marks"><span>0%</span><span>50%</span><span>100%</span><span>150%</span><span>200%</span></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Break Mode + Alert -->
+                <div class="mx-section">
+                    <div class="mx-title"><span class="mx-icon">☕</span> Break Mode</div>
+                    <div class="mx-row">
+                        <div class="ig" style="margin:0">
+                            <label>🎬 Break Video</label>
+                            <select id="mx-bv"><option value="">Same as Study</option></select>
+                        </div>
+                        <div class="ig" style="margin:0">
+                            <label>🎵 Break Audio</label>
+                            <select id="mx-ba" disabled><option value="">🔇 100% Silent</option></select>
+                        </div>
+                    </div>
+                    <div class="mx-title" style="margin-top:14px"><span class="mx-icon">🔔</span> Transitions</div>
+                    <div class="mx-row single">
+                        <div class="ig" style="margin:0">
+                            <label>Alert Sound</label>
+                            <select id="mx-alert"></select>
+                        </div>
+                    </div>
+                    <p style="font-size:.7rem;color:var(--t3);margin-top:8px">Plays for 3 seconds at each Study↔Break switch</p>
+                </div>
+            </div>
+            <div class="mx-foot">
+                <span class="mx-note">⚠️ Changes apply on the next stream start / restart.</span>
+                <button class="btn btn-p btn-sm" onclick="saveMix()">💾 Apply Mix</button>
+            </div>
+        </div>
+
+        <!-- ROW 4: Preview -->
+        <div class="card fw">
+            <div class="ct"><span><span class="cti">🎬</span>Stream Preview</span></div>
+            <div class="preview-area">
+                <div class="preview-controls">
+                    <button class="btn btn-p" id="prev-btn" onclick="genPreview()">⚡ Generate Preview</button>
+                    <p style="font-size:.72rem;color:var(--t3)">Renders a 5-second clip using your current settings, overlays, and media.</p>
+                    <div class="preview-spinner" id="prev-spin">⏳ Generating preview...</div>
+                </div>
+                <div class="preview-video">
+                    <div class="preview-placeholder" id="prev-ph">Click "Generate Preview" to see your stream</div>
+                    <video id="prev-vid" controls></video>
+                </div>
+            </div>
+        </div>
+
+        <!-- ROW 5: Logs -->
+        <div class="card fw">
+            <div class="ct"><span><span class="cti">📋</span>Live Logs</span><button class="btn btn-g btn-sm" onclick="clearLogs()">Clear</button></div>
+            <div class="lc" id="lc"></div>
+        </div>
+
+        <!-- ROW 6: Media + Settings -->
+        <div class="card">
+            <div class="ct"><span><span class="cti">📁</span>Media Manager</span><button class="btn btn-g btn-sm" onclick="loadMedia()">↻ Refresh</button></div>
+            <ul class="fl" id="fl"><li class="empty">Loading...</li></ul>
+            <div class="dz" id="dropzone" onclick="document.getElementById('fi').click()" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="hDrop(event)">
+                📁 Drop files here or click to upload
+                <br><span class="dzh">.mp4 .mp3 .ttf .otf .wav .ogg .webm · Up to 2 GB</span>
+                <input type="file" id="fi" accept=".mp4,.mp3,.ttf,.otf,.wav,.ogg,.webm" onchange="upFile(this.files[0])">
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="ct"><span><span class="cti">⚙️</span>Settings</span></div>
+            <div class="sg">
+                <div class="ig full"><label for="ck">YouTube Stream Key</label><input type="password" id="ck" placeholder="xxxx-xxxx-xxxx-xxxx"></div>
+
+                <div class="sdiv">Pomodoro Timer</div>
+                <div class="ig"><label for="cs">Study (minutes)</label><input type="number" id="cs" min="1" max="120" value="50"></div>
+                <div class="ig"><label for="cb">Break (minutes)</label><input type="number" id="cb" min="1" max="60" value="10"></div>
+
+                <div class="sdiv">Stream Duration</div>
+                <div class="ig"><label for="ch">Hours</label><input type="number" id="ch" min="0" max="24" value="11"></div>
+                <div class="ig"><label for="cm">Minutes</label><input type="number" id="cm" min="0" max="59" value="59"></div>
+
+                <div class="sdiv">Timer Overlay</div>
+                <div class="ig"><label for="cfs">Font Size (px)</label><input type="number" id="cfs" min="16" max="200" value="72"></div>
+                <div class="ig"><label for="cfc">Font Color</label><input type="text" id="cfc" value="white" placeholder="white, #ff0000"></div>
+                <div class="ig"><label for="cbw">Border Width</label><input type="number" id="cbw" min="0" max="10" value="2"></div>
+                <div class="ig"><label for="cbc">Border Color</label><input type="text" id="cbc" value="black"></div>
+                <div class="ig full"><label for="cty">Timer Y Position (px)</label><input type="number" id="cty" min="0" max="2000" value="100"></div>
+
+                <div class="sdiv">Text Overlays</div>
+                <div class="ig"><label for="ocn">Channel Name</label><input type="text" id="ocn" placeholder="StudyWithMe 📚"></div>
+                <div class="ig"><label for="ocp">Position</label>
+                    <select id="ocp"><option value="bottom-left">Bottom Left</option><option value="bottom-right">Bottom Right</option><option value="top-left">Top Left</option><option value="top-right">Top Right</option></select>
+                </div>
+                <div class="ig"><label for="ocfs">Channel Font Size</label><input type="number" id="ocfs" min="8" max="100" value="24"></div>
+                <div class="ig"><label for="os">Social Handle</label><input type="text" id="os" placeholder="@studywithme"></div>
+                <div class="ig"><label for="osp">Position</label>
+                    <select id="osp"><option value="bottom-right">Bottom Right</option><option value="bottom-left">Bottom Left</option><option value="top-left">Top Left</option><option value="top-right">Top Right</option></select>
+                </div>
+                <div class="ig"><label for="osfs">Social Font Size</label><input type="number" id="osfs" min="8" max="100" value="20"></div>
+
+                <div class="ig full" style="margin-top:6px">
+                    <button class="btn btn-a btn-full" onclick="saveCfg()">💾 Save Settings</button>
+                    <p style="font-size:.7rem;color:var(--t3);margin-top:8px;text-align:center">Settings apply on the next stream start / restart.</p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let socket=null,autoScroll=true,reqEmail=false;
+
+/* AUTH */
+async function checkAuth(){try{const r=await fetch('/api/auth/check');const d=await r.json();reqEmail=d.requires_email;if(!reqEmail)document.getElementById('email-group').style.display='none';d.authenticated?showDash():showLogin()}catch(e){showLogin()}}
+function showLogin(){document.getElementById('login-overlay').classList.remove('hidden');document.getElementById('dashboard').classList.remove('visible')}
+function showDash(){document.getElementById('login-overlay').classList.add('hidden');document.getElementById('dashboard').classList.add('visible');connectWS();loadMedia();loadCfg();loadMix()}
+async function doLogin(){const b=document.getElementById('login-btn'),er=document.getElementById('login-error'),pw=document.getElementById('login-password').value,em=document.getElementById('login-email').value;b.disabled=true;b.textContent='Signing in...';er.style.display='none';const body={password:pw};if(reqEmail)body.email=em;try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();d.success?showDash():(er.textContent=d.error||'Invalid credentials',er.style.display='block')}catch(e){er.textContent='Connection error';er.style.display='block'}b.disabled=false;b.textContent='Sign In'}
+async function doLogout(){await fetch('/api/auth/logout',{method:'POST'});if(socket){socket.disconnect();socket=null}showLogin()}
+
+/* WEBSOCKET */
+function connectWS(){if(socket)return;socket=io();socket.on('telemetry',d=>updTel(d));socket.on('log',d=>addLog(d.line));socket.on('logs',d=>{document.getElementById('lc').innerHTML='';(d.lines||[]).forEach(l=>addLog(l))});socket.on('stream_stopped',()=>updBtns('idle'));socket.on('disconnect',()=>addLog('[Dashboard] WebSocket disconnected. Reconnecting...'))}
+
+/* TELEMETRY */
+function updTel(d){const st=d.state||'idle',tm=d.timer||'—',pid=d.pid||'—',up=d.uptime!=null?fUp(d.uptime):'—';
+document.getElementById('sl').textContent=st.toUpperCase();document.getElementById('sp').textContent=pid;document.getElementById('su').textContent=up;
+document.getElementById('ts').textContent=st;document.getElementById('tp').textContent=pid;document.getElementById('tu').textContent=up;
+const dot=document.getElementById('sd');dot.className='sd'+(st==='running'?' run':st==='stopping'?' stop':'');
+document.getElementById('status-card').classList.toggle('glow',st==='running');
+const td=document.getElementById('timer-d');td.textContent=tm||'—';td.className='td '+(tm.startsWith('STUDY')?'study':tm.startsWith('BREAK')?'break':'idle');
+const h=document.getElementById('hst');if(st==='running'){h.textContent='🟢 Live — '+tm;h.style.color='var(--ok)'}else if(st==='stopping'){h.textContent='🟡 Stopping...';h.style.color='var(--warn)'}else{h.textContent='Stream Idle';h.style.color='var(--t3)'}
+updBtns(st)}
+function updBtns(st){document.getElementById('bs').disabled=st!=='idle';document.getElementById('bt').disabled=st==='idle'||st==='stopping';document.getElementById('br').disabled=st==='idle'||st==='stopping'}
+function fUp(s){if(s==null)return'—';const h=Math.floor(s/3600),m=Math.floor(s%3600/60),sec=s%60;return`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`}
+
+/* STREAM CONTROLS */
+async function sStart(){document.getElementById('bs').disabled=true;try{const r=await fetch('/api/stream/start',{method:'POST'});const d=await r.json();d.success?toast('Stream started!','success'):(toast(d.error||'Failed','error'),document.getElementById('bs').disabled=false)}catch(e){toast('Connection error','error');document.getElementById('bs').disabled=false}}
+async function sStop(){document.getElementById('bt').disabled=true;try{const r=await fetch('/api/stream/stop',{method:'POST'});const d=await r.json();toast(d.success?'Stream stopped.':'Failed',d.success?'success':'error')}catch(e){toast('Connection error','error')}}
+async function sRestart(){document.getElementById('br').disabled=true;try{const r=await fetch('/api/stream/restart',{method:'POST'});const d=await r.json();toast(d.success?'Stream restarted!':'Failed',d.success?'success':'error')}catch(e){toast('Connection error','error')}}
+
+/* TIMELINE */
+function buildTimeline(cfg){
+    const study=cfg.study_duration_minutes||50,brk=cfg.break_duration_minutes||10;
+    const totalMin=(cfg.stream_duration_hours||11)*60+(cfg.stream_duration_minutes||59);
+    const cycle=study+brk,cycles=Math.floor(totalMin/cycle),alert=0.05;
+    const sv=cfg.primary_video||'loop.mp4',sa=cfg.primary_audio||'rain.mp3';
+    const bv=cfg.break_video||sv,vol=cfg.audio_volume||100;
+    const track=document.getElementById('tl-track');
+    track.innerHTML='';
+    const totalUnits=cycles*(study+brk+alert*2);
+    for(let i=0;i<Math.min(cycles,6);i++){
+        // Study segment
+        const ss=document.createElement('div');ss.className='timeline-seg study-seg';ss.style.flex=study;
+        ss.innerHTML=`<span class="seg-label">📖 Study ${study}m</span><span class="seg-detail">🎵 ${sa} 🔊${vol}%</span>`;
+        track.appendChild(ss);
+        // Alert
+        const a1=document.createElement('div');a1.className='timeline-seg alert-seg';a1.innerHTML='<span class="seg-label">🔔</span>';
+        track.appendChild(a1);
+        // Break segment
+        const bs=document.createElement('div');bs.className='timeline-seg break-seg';bs.style.flex=brk;
+        bs.innerHTML=`<span class="seg-label">☕ Break ${brk}m</span><span class="seg-detail">🔇 Silent</span>`;
+        track.appendChild(bs);
+        // Alert
+        if(i<cycles-1){const a2=document.createElement('div');a2.className='timeline-seg alert-seg';a2.innerHTML='<span class="seg-label">🔔</span>';track.appendChild(a2)}
+    }
+    if(cycles>6){const more=document.createElement('div');more.className='timeline-seg study-seg';more.style.flex='1';more.innerHTML=`<span class="seg-label">+${cycles-6} more</span>`;track.appendChild(more)}
+    const info=document.getElementById('tl-info');
+    info.innerHTML=`<span>Cycle: <span>${study}m</span> study + <span>${brk}m</span> break = <span>${cycle}m</span></span><span>Total: <span>${cycles}</span> cycles = <span>${Math.floor(totalMin/60)}h ${totalMin%60}m</span></span>`
+}
+
+/* MIXER */
+async function loadMix(){try{const[mr,cr]=await Promise.all([fetch('/api/media/categorized'),fetch('/api/config')]);const m=await mr.json(),c=await cr.json();
+popSel('mx-sv',m.videos,c.primary_video);popSel('mx-sa',m.audio,c.primary_audio);
+popSel('mx-bv',m.videos,c.break_video,'Same as Study');popSel('mx-alert',m.audio,c.alert_sound);
+document.getElementById('mx-vol').value=c.audio_volume||100;updVol(c.audio_volume||100);
+buildTimeline(c)}catch(e){console.error('Mixer load failed',e)}}
+function popSel(id,items,sel,emptyLabel){const s=document.getElementById(id);s.innerHTML='';if(emptyLabel){const o=document.createElement('option');o.value='';o.textContent='— '+emptyLabel+' —';s.appendChild(o)}
+if(!items||!items.length){if(!emptyLabel){s.innerHTML='<option value="">— No files —</option>'}return}
+items.forEach(f=>{const o=document.createElement('option');o.value=f.name;o.textContent=`${f.name}  (${f.size_human})`;if(f.name===sel)o.selected=true;s.appendChild(o)})}
+function updVol(v){const e=document.getElementById('vol-d');e.textContent=v+'%';e.className='vol-val '+(v<25?'lo':v<=100?'norm':v<=150?'hi':'max')}
+async function saveMix(){const p={primary_video:document.getElementById('mx-sv').value,primary_audio:document.getElementById('mx-sa').value,audio_volume:parseInt(document.getElementById('mx-vol').value)||100,break_video:document.getElementById('mx-bv').value,alert_sound:document.getElementById('mx-alert').value};
+if(!p.primary_video){toast('Select a study video','error');return}if(!p.primary_audio){toast('Select study audio','error');return}
+try{const r=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});const d=await r.json();if(d.success){toast('Mix applied!','success');buildTimeline(d.config||p)}else toast('Failed','error')}catch(e){toast('Connection error','error')}}
+
+/* PREVIEW */
+async function genPreview(){const btn=document.getElementById('prev-btn'),spin=document.getElementById('prev-spin'),ph=document.getElementById('prev-ph'),vid=document.getElementById('prev-vid');
+btn.disabled=true;spin.style.display='block';ph.style.display='flex';vid.classList.remove('show');
+try{const r=await fetch('/api/stream/preview',{method:'POST'});const d=await r.json();if(d.success){vid.src=d.url;vid.classList.add('show');ph.style.display='none';vid.play().catch(()=>{})}else{toast(d.error||'Preview failed','error')}}catch(e){toast('Connection error','error')}
+btn.disabled=false;spin.style.display='none'}
+
+/* LOGS */
+function addLog(t){const c=document.getElementById('lc'),d=document.createElement('div');d.className='ll';if(t.includes('ERROR')||t.includes('FATAL'))d.classList.add('e');else if(t.includes('──')||t.includes('===')||t.includes('Dashboard')||t.includes('───'))d.classList.add('sys');else if(t.includes('started')||t.includes('ready')||t.includes('initialized'))d.classList.add('s');d.textContent=t;c.appendChild(d);while(c.children.length>300)c.removeChild(c.firstChild);if(autoScroll)c.scrollTop=c.scrollHeight}
+function clearLogs(){document.getElementById('lc').innerHTML=''}
+document.addEventListener('DOMContentLoaded',()=>{const lc=document.getElementById('lc');if(lc)lc.addEventListener('scroll',()=>{autoScroll=lc.scrollHeight-lc.scrollTop-lc.clientHeight<40})});
+
+/* MEDIA */
+const FI={'.mp4':'🎬','.webm':'🎬','.mkv':'🎬','.mp3':'🎵','.wav':'🎵','.ogg':'🎵','.ttf':'🔤','.otf':'🔤'};
+async function loadMedia(){try{const r=await fetch('/api/media');const d=await r.json();const l=document.getElementById('fl');if(!d.files||!d.files.length){l.innerHTML='<li class="empty">No media files uploaded yet.</li>';return}l.innerHTML='';d.files.forEach(f=>{const ext='.'+f.name.split('.').pop().toLowerCase();const li=document.createElement('li');li.className='fi';li.innerHTML=`<div class="finfo"><span class="fic">${FI[ext]||'📄'}</span><div><div class="fn">${esc(f.name)}</div><div class="fs">${f.size_human}</div></div></div><button class="fd" onclick="delMedia('${esc(f.name)}')" title="Delete">✕</button>`;l.appendChild(li)})}catch(e){toast('Failed to load media','error')}}
+async function upFile(f){if(!f)return;const fd=new FormData();fd.append('file',f);toast('Uploading '+f.name+'...','success');try{const r=await fetch('/api/media/upload',{method:'POST',body:fd});const d=await r.json();if(d.success){toast('Uploaded: '+d.filename+' ('+d.size_human+')','success');loadMedia();loadMix()}else toast(d.error||'Upload failed','error')}catch(e){toast('Upload failed — check proxy timeout for large files','error')}document.getElementById('fi').value=''}
+async function delMedia(fn){if(!confirm('Delete "'+fn+'"?'))return;try{const r=await fetch('/api/media/'+encodeURIComponent(fn),{method:'DELETE'});const d=await r.json();if(d.success){toast('Deleted: '+fn,'success');loadMedia();loadMix()}else toast(d.error||'Failed','error')}catch(e){toast('Delete failed','error')}}
+function hDrop(e){e.preventDefault();e.target.closest('.dz').classList.remove('over');if(e.dataTransfer.files.length>0)upFile(e.dataTransfer.files[0])}
+
+/* SETTINGS */
+async function loadCfg(){try{const r=await fetch('/api/config');const c=await r.json();
+document.getElementById('ck').value=c.youtube_stream_key||'';
+document.getElementById('cs').value=c.study_duration_minutes||50;
+document.getElementById('cb').value=c.break_duration_minutes||10;
+document.getElementById('ch').value=c.stream_duration_hours||11;
+document.getElementById('cm').value=c.stream_duration_minutes||59;
+document.getElementById('cfs').value=c.font_size||72;
+document.getElementById('cfc').value=c.font_color||'white';
+document.getElementById('cbw').value=c.timer_border_width||2;
+document.getElementById('cbc').value=c.timer_border_color||'black';
+document.getElementById('cty').value=c.timer_position_y||100;
+document.getElementById('ocn').value=c.overlay_channel_name||'';
+document.getElementById('ocp').value=c.overlay_channel_position||'bottom-left';
+document.getElementById('ocfs').value=c.overlay_channel_fontsize||24;
+document.getElementById('os').value=c.overlay_social||'';
+document.getElementById('osp').value=c.overlay_social_position||'bottom-right';
+document.getElementById('osfs').value=c.overlay_social_fontsize||20;
+buildTimeline(c)}catch(e){toast('Failed to load settings','error')}}
+async function saveCfg(){const p={youtube_stream_key:document.getElementById('ck').value.trim(),study_duration_minutes:parseInt(document.getElementById('cs').value)||50,break_duration_minutes:parseInt(document.getElementById('cb').value)||10,stream_duration_hours:parseInt(document.getElementById('ch').value)||11,stream_duration_minutes:parseInt(document.getElementById('cm').value)||59,font_size:parseInt(document.getElementById('cfs').value)||72,font_color:document.getElementById('cfc').value.trim()||'white',timer_border_width:parseInt(document.getElementById('cbw').value)||2,timer_border_color:document.getElementById('cbc').value.trim()||'black',timer_position_y:parseInt(document.getElementById('cty').value)||100,overlay_channel_name:document.getElementById('ocn').value.trim(),overlay_channel_position:document.getElementById('ocp').value,overlay_channel_fontsize:parseInt(document.getElementById('ocfs').value)||24,overlay_social:document.getElementById('os').value.trim(),overlay_social_position:document.getElementById('osp').value,overlay_social_fontsize:parseInt(document.getElementById('osfs').value)||20};
+try{const r=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});const d=await r.json();if(d.success){toast('Settings saved!','success');buildTimeline(d.config||p)}else toast('Failed','error')}catch(e){toast('Connection error','error')}}
+
+/* UTIL */
+let toastT=null;function toast(m,t='success'){const e=document.getElementById('toast');e.textContent=m;e.className='toast '+t;requestAnimationFrame(()=>e.classList.add('vis'));clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('vis'),4000)}
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+
+/* BOOT */
+document.addEventListener('DOMContentLoaded',checkAuth);
+</script>
+</body>
+</html>

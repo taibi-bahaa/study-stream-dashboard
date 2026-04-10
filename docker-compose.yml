@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  studywithme:
+    build: .
+    container_name: studywithme-dashboard
+    restart: unless-stopped
+    ports:
+      - "8083:8080"
+    env_file:
+      - .env
+    volumes:
+      # Named volumes ensure media and config survive container rebuilds
+      - media_data:/app/media
+      - config_data:/app/config
+
+volumes:
+  media_data:
+  config_data:

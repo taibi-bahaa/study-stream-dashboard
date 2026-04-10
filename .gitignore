@@ -1,0 +1,22 @@
+# Media assets (large binary files — managed via Docker volume)
+Media/
+media/
+
+# Environment secrets
+.env
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Runtime state files
+status.txt
+mode.txt
+stream_done.flag
+preview_status.txt
+
+# Config persisted via Docker volume
+config/
+
+# Preview output
+static/preview.mp4
