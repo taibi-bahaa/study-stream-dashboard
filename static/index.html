@@ -161,6 +161,24 @@
         .sg .full{grid-column:1/-1}
         .sdiv{grid-column:1/-1;font-size:.65rem;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.1em;padding:10px 0 2px;margin-top:4px;border-top:1px solid var(--bdr)}
 
+        /* UPLOAD MODAL */
+        .up-overlay{position:fixed;inset:0;z-index:3000;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);backdrop-filter:blur(6px)}
+        .up-overlay.vis{display:flex}
+        .up-card{width:100%;max-width:480px;padding:32px;background:var(--bg-card);backdrop-filter:blur(24px);border:1px solid var(--bdr);border-radius:var(--r);box-shadow:var(--shadow)}
+        .up-header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+        .up-header .up-icon{width:42px;height:42px;background:var(--accent-d);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0}
+        .up-header .up-name{font-weight:600;font-size:.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .up-header .up-size{font-size:.72rem;color:var(--t3);font-family:var(--mono)}
+        .up-bar-bg{width:100%;height:8px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden;margin-bottom:14px}
+        .up-bar{height:100%;width:0%;border-radius:4px;background:linear-gradient(90deg,var(--accent),var(--purple));transition:width .2s ease;box-shadow:0 0 12px var(--accent-d)}
+        .up-bar.done{background:var(--ok)}
+        .up-bar.err{background:var(--err)}
+        .up-pct{text-align:center;font-family:var(--mono);font-size:2rem;font-weight:700;color:var(--accent);margin-bottom:8px;transition:color .3s}
+        .up-pct.done{color:var(--ok)}
+        .up-stats{display:flex;justify-content:space-between;font-size:.72rem;color:var(--t3);font-family:var(--mono);margin-bottom:18px}
+        .up-foot{display:flex;justify-content:flex-end;gap:10px}
+        .up-status{text-align:center;font-size:.8rem;color:var(--t2);margin-bottom:14px}
+
         /* TOAST */
         .toast{position:fixed;bottom:28px;right:28px;padding:14px 22px;border-radius:var(--rs);font-size:.84rem;font-weight:500;z-index:2000;transform:translateY(100px);opacity:0;transition:all .35s cubic-bezier(.34,1.56,.64,1);max-width:420px}
         .toast.vis{transform:translateY(0);opacity:1}
@@ -364,6 +382,29 @@
     </div>
 </div>
 
+<!-- UPLOAD PROGRESS MODAL -->
+<div class="up-overlay" id="up-overlay">
+    <div class="up-card">
+        <div class="up-header">
+            <div class="up-icon">📤</div>
+            <div>
+                <div class="up-name" id="up-name">filename.mp3</div>
+                <div class="up-size" id="up-size">0 MB / 0 MB</div>
+            </div>
+        </div>
+        <div class="up-pct" id="up-pct">0%</div>
+        <div class="up-bar-bg"><div class="up-bar" id="up-bar"></div></div>
+        <div class="up-stats">
+            <span id="up-speed">— MB/s</span>
+            <span id="up-eta">ETA: calculating...</span>
+        </div>
+        <div class="up-status" id="up-status">Uploading...</div>
+        <div class="up-foot">
+            <button class="btn btn-err btn-sm" id="up-cancel" onclick="cancelUpload()">✕ Cancel</button>
+        </div>
+    </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -454,8 +495,61 @@ document.addEventListener('DOMContentLoaded',()=>{const lc=document.getElementBy
 /* MEDIA */
 const FI={'.mp4':'🎬','.webm':'🎬','.mkv':'🎬','.mp3':'🎵','.wav':'🎵','.ogg':'🎵','.ttf':'🔤','.otf':'🔤'};
 async function loadMedia(){try{const r=await fetch('/api/media');const d=await r.json();const l=document.getElementById('fl');if(!d.files||!d.files.length){l.innerHTML='<li class="empty">No media files uploaded yet.</li>';return}l.innerHTML='';d.files.forEach(f=>{const ext='.'+f.name.split('.').pop().toLowerCase();const li=document.createElement('li');li.className='fi';li.innerHTML=`<div class="finfo"><span class="fic">${FI[ext]||'📄'}</span><div><div class="fn">${esc(f.name)}</div><div class="fs">${f.size_human}</div></div></div><button class="fd" onclick="delMedia('${esc(f.name)}')" title="Delete">✕</button>`;l.appendChild(li)})}catch(e){toast('Failed to load media','error')}}
-async function upFile(f){if(!f)return;const fd=new FormData();fd.append('file',f);toast('Uploading '+f.name+'...','success');try{const r=await fetch('/api/media/upload',{method:'POST',body:fd});const d=await r.json();if(d.success){toast('Uploaded: '+d.filename+' ('+d.size_human+')','success');loadMedia();loadMix()}else toast(d.error||'Upload failed','error')}catch(e){toast('Upload failed — check proxy timeout for large files','error')}document.getElementById('fi').value=''}
-async function delMedia(fn){if(!confirm('Delete "'+fn+'"?'))return;try{const r=await fetch('/api/media/'+encodeURIComponent(fn),{method:'DELETE'});const d=await r.json();if(d.success){toast('Deleted: '+fn,'success');loadMedia();loadMix()}else toast(d.error||'Failed','error')}catch(e){toast('Delete failed','error')}}
+/* UPLOAD WITH PROGRESS */
+let activeXHR=null;
+function hSize(b){const u=['B','KB','MB','GB'];let i=0;while(b>=1024&&i<u.length-1){b/=1024;i++}return b.toFixed(1)+' '+u[i]}
+function upFile(f){
+    if(!f)return;
+    const overlay=document.getElementById('up-overlay');
+    const bar=document.getElementById('up-bar');
+    const pct=document.getElementById('up-pct');
+    const nameEl=document.getElementById('up-name');
+    const sizeEl=document.getElementById('up-size');
+    const speedEl=document.getElementById('up-speed');
+    const etaEl=document.getElementById('up-eta');
+    const statusEl=document.getElementById('up-status');
+    const cancelBtn=document.getElementById('up-cancel');
+    // Reset modal
+    nameEl.textContent=f.name;
+    sizeEl.textContent='0 B / '+hSize(f.size);
+    bar.style.width='0%';bar.className='up-bar';
+    pct.textContent='0%';pct.className='up-pct';
+    speedEl.textContent='— MB/s';etaEl.textContent='ETA: calculating...';
+    statusEl.textContent='Uploading...';cancelBtn.disabled=false;
+    overlay.classList.add('vis');
+    const fd=new FormData();fd.append('file',f);
+    const xhr=new XMLHttpRequest();activeXHR=xhr;
+    let startTime=Date.now(),lastLoaded=0,lastTime=startTime;
+    xhr.upload.addEventListener('progress',function(e){
+        if(!e.lengthComputable)return;
+        const p=Math.round(e.loaded/e.total*100);
+        bar.style.width=p+'%';
+        pct.textContent=p+'%';
+        sizeEl.textContent=hSize(e.loaded)+' / '+hSize(e.total);
+        const now=Date.now(),dt=(now-lastTime)/1000;
+        if(dt>0.5){const speed=(e.loaded-lastLoaded)/dt;speedEl.textContent=hSize(speed)+'/s';
+            const remain=e.total-e.loaded;const eta=speed>0?Math.ceil(remain/speed):0;
+            const em=Math.floor(eta/60),es=eta%60;etaEl.textContent=eta>0?'ETA: '+(em>0?em+'m ':'')+es+'s':'Almost done...';
+            lastLoaded=e.loaded;lastTime=now}
+    });
+    xhr.addEventListener('load',function(){
+        if(xhr.status>=200&&xhr.status<300){
+            try{const d=JSON.parse(xhr.responseText);
+                if(d.success){bar.className='up-bar done';pct.textContent='✓';pct.className='up-pct done';
+                    statusEl.textContent='Upload complete! '+d.filename+' ('+d.size_human+')';
+                    cancelBtn.disabled=true;toast('Uploaded: '+d.filename+' ('+d.size_human+')','success');
+                    loadMedia();loadMix();setTimeout(()=>overlay.classList.remove('vis'),2000)}
+                else{bar.className='up-bar err';statusEl.textContent='Error: '+(d.error||'Upload rejected');toast(d.error||'Upload failed','error')}
+            }catch(e){bar.className='up-bar err';statusEl.textContent='Invalid server response';toast('Upload failed','error')}
+        }else{bar.className='up-bar err';statusEl.textContent='Server error (HTTP '+xhr.status+')';toast('Upload failed: HTTP '+xhr.status,'error')}
+    });
+    xhr.addEventListener('error',function(){bar.className='up-bar err';statusEl.textContent='Connection lost — check proxy timeout for large files';toast('Upload failed — connection error','error')});
+    xhr.addEventListener('abort',function(){bar.className='up-bar err';statusEl.textContent='Upload cancelled';pct.textContent='—'});
+    xhr.addEventListener('loadend',function(){activeXHR=null;cancelBtn.disabled=true;document.getElementById('fi').value='';setTimeout(()=>{if(overlay.classList.contains('vis')&&(bar.classList.contains('err')))overlay.classList.remove('vis')},3000)});
+    xhr.open('POST','/api/media/upload');xhr.send(fd);
+}
+function cancelUpload(){if(activeXHR){activeXHR.abort();activeXHR=null;toast('Upload cancelled','error')}}
+async function delMedia(fn){if(!confirm('Permanently delete "'+fn+'" from server?'))return;try{const r=await fetch('/api/media/'+encodeURIComponent(fn),{method:'DELETE'});const d=await r.json();if(d.success){toast('Permanently deleted: '+fn,'success');loadMedia();loadMix()}else toast(d.error||'Delete failed','error')}catch(e){toast('Delete failed — connection error','error')}}
 function hDrop(e){e.preventDefault();e.target.closest('.dz').classList.remove('over');if(e.dataTransfer.files.length>0)upFile(e.dataTransfer.files[0])}
 
 /* SETTINGS */
