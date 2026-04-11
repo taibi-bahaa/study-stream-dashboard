@@ -19,6 +19,7 @@ DEFAULTS = {
     'break_duration_minutes': 10,
     'stream_duration_hours': 11,
     'stream_duration_minutes': 59,
+    'infinite_mode': False,
     'font_size': 72,
     'font_color': 'white',
     'timer_position_y': 100,

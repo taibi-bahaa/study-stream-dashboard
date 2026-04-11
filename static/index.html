@@ -161,6 +161,17 @@
         .sg .full{grid-column:1/-1}
         .sdiv{grid-column:1/-1;font-size:.65rem;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.1em;padding:10px 0 2px;margin-top:4px;border-top:1px solid var(--bdr)}
 
+        /* TOGGLE SWITCH */
+        .tog-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:8px 0}
+        .tog-row .tog-label{font-size:.82rem;font-weight:600;color:var(--t1)}
+        .tog-row .tog-sub{font-size:.68rem;color:var(--t3);margin-top:2px}
+        .toggle{position:relative;width:52px;height:28px;flex-shrink:0}
+        .toggle input{opacity:0;width:0;height:0}
+        .toggle .slider{position:absolute;cursor:pointer;inset:0;background:rgba(255,255,255,.08);border-radius:14px;transition:.3s}
+        .toggle .slider:before{content:'';position:absolute;height:22px;width:22px;left:3px;bottom:3px;background:#555;border-radius:50%;transition:.3s}
+        .toggle input:checked+.slider{background:var(--accent-d)}
+        .toggle input:checked+.slider:before{transform:translateX(24px);background:var(--accent)}
+
         /* UPLOAD MODAL */
         .up-overlay{position:fixed;inset:0;z-index:3000;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);backdrop-filter:blur(6px)}
         .up-overlay.vis{display:flex}
@@ -360,8 +371,19 @@
                 <div class="ig"><label for="cb">Break (minutes)</label><input type="number" id="cb" min="1" max="60" value="10"></div>
 
                 <div class="sdiv">Stream Duration</div>
-                <div class="ig"><label for="ch">Hours</label><input type="number" id="ch" min="0" max="24" value="11"></div>
-                <div class="ig"><label for="cm">Minutes</label><input type="number" id="cm" min="0" max="59" value="59"></div>
+                <div class="tog-row">
+                    <div>
+                        <div class="tog-label">♾️ 24/7 Infinite Mode</div>
+                        <div class="tog-sub">Stream runs forever until you stop it manually</div>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="cinf" onchange="togInfinite(this.checked)"><span class="slider"></span></label>
+                </div>
+                <div id="dur-fields">
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+                        <div class="ig"><label for="ch">Hours</label><input type="number" id="ch" min="0" max="24" value="11"></div>
+                        <div class="ig"><label for="cm">Minutes</label><input type="number" id="cm" min="0" max="59" value="59"></div>
+                    </div>
+                </div>
 
                 <div class="sdiv">Timer Overlay</div>
                 <div class="ig"><label for="cfs">Font Size (px)</label><input type="number" id="cfs" min="16" max="200" value="72"></div>
@@ -460,14 +482,15 @@ async function sRestart(){document.getElementById('br').disabled=true;try{const 
 /* TIMELINE */
 function buildTimeline(cfg){
     const study=cfg.study_duration_minutes||50,brk=cfg.break_duration_minutes||10;
-    const totalMin=(cfg.stream_duration_hours||11)*60+(cfg.stream_duration_minutes||59);
-    const cycle=study+brk,cycles=Math.floor(totalMin/cycle),alert=0.05;
+    const inf=!!cfg.infinite_mode;
+    const totalMin=inf?9999:(cfg.stream_duration_hours||11)*60+(cfg.stream_duration_minutes||59);
+    const cycle=study+brk,cycles=inf?6:Math.floor(totalMin/cycle),alert=0.05;
     const sv=cfg.primary_video||'loop.mp4',sa=cfg.primary_audio||'rain.mp3';
     const bv=cfg.break_video||sv,ba=cfg.break_audio||'',vol=cfg.audio_volume||100;
     const track=document.getElementById('tl-track');
     track.innerHTML='';
-    const totalUnits=cycles*(study+brk+alert*2);
-    for(let i=0;i<Math.min(cycles,6);i++){
+    const showCycles=Math.min(cycles,6);
+    for(let i=0;i<showCycles;i++){
         // Study segment
         const ss=document.createElement('div');ss.className='timeline-seg study-seg';ss.style.flex=study;
         ss.innerHTML=`<span class="seg-label">📖 Study ${study}m</span><span class="seg-detail">🎵 ${sa} 🔊${vol}%</span>`;
@@ -480,11 +503,13 @@ function buildTimeline(cfg){
         bs.innerHTML=`<span class="seg-label">☕ Break ${brk}m</span><span class="seg-detail">${ba?'🎵 '+ba:'🔇 Silent'}</span>`;
         track.appendChild(bs);
         // Alert
-        if(i<cycles-1){const a2=document.createElement('div');a2.className='timeline-seg alert-seg';a2.innerHTML='<span class="seg-label">🔔</span>';track.appendChild(a2)}
+        if(i<showCycles-1){const a2=document.createElement('div');a2.className='timeline-seg alert-seg';a2.innerHTML='<span class="seg-label">🔔</span>';track.appendChild(a2)}
     }
-    if(cycles>6){const more=document.createElement('div');more.className='timeline-seg study-seg';more.style.flex='1';more.innerHTML=`<span class="seg-label">+${cycles-6} more</span>`;track.appendChild(more)}
+    if(inf){const more=document.createElement('div');more.className='timeline-seg study-seg';more.style.flex='1';more.innerHTML='<span class="seg-label">♾️ ∞ repeats</span>';track.appendChild(more)}
+    else if(cycles>6){const more=document.createElement('div');more.className='timeline-seg study-seg';more.style.flex='1';more.innerHTML=`<span class="seg-label">+${cycles-6} more</span>`;track.appendChild(more)}
     const info=document.getElementById('tl-info');
-    info.innerHTML=`<span>Cycle: <span>${study}m</span> study + <span>${brk}m</span> break = <span>${cycle}m</span></span><span>Total: <span>${cycles}</span> cycles = <span>${Math.floor(totalMin/60)}h ${totalMin%60}m</span></span>`
+    if(inf){info.innerHTML=`<span>Cycle: <span>${study}m</span> study + <span>${brk}m</span> break = <span>${cycle}m</span></span><span>♾️ <span>24/7 Infinite Mode</span> — runs until you stop it</span>`}
+    else{info.innerHTML=`<span>Cycle: <span>${study}m</span> study + <span>${brk}m</span> break = <span>${cycle}m</span></span><span>Total: <span>${cycles}</span> cycles = <span>${Math.floor(totalMin/60)}h ${totalMin%60}m</span></span>`}
 }
 
 /* MIXER */
@@ -582,10 +607,16 @@ async function delMedia(fn){if(!confirm('Permanently delete "'+fn+'" from server
 function hDrop(e){e.preventDefault();e.target.closest('.dz').classList.remove('over');if(e.dataTransfer.files.length>0)upFile(e.dataTransfer.files[0])}
 
 /* SETTINGS */
+function togInfinite(on){
+    const df=document.getElementById('dur-fields');
+    df.style.maxHeight=on?'0':'200px';df.style.overflow='hidden';df.style.opacity=on?'0':'1';df.style.transition='all .3s ease';
+    df.style.marginTop=on?'0':'0';
+}
 async function loadCfg(){try{const r=await fetch('/api/config');const c=await r.json();
 document.getElementById('ck').value=c.youtube_stream_key||'';
 document.getElementById('cs').value=c.study_duration_minutes||50;
 document.getElementById('cb').value=c.break_duration_minutes||10;
+document.getElementById('cinf').checked=!!c.infinite_mode;togInfinite(!!c.infinite_mode);
 document.getElementById('ch').value=c.stream_duration_hours||11;
 document.getElementById('cm').value=c.stream_duration_minutes||59;
 document.getElementById('cfs').value=c.font_size||72;
@@ -604,7 +635,7 @@ document.getElementById('ospos').value=c.overlay_session_position||'top-right';
 document.getElementById('osfs2').value=c.overlay_session_fontsize||36;
 document.getElementById('osc').value=c.overlay_session_color||'white';
 buildTimeline(c)}catch(e){toast('Failed to load settings','error')}}
-async function saveCfg(){const p={youtube_stream_key:document.getElementById('ck').value.trim(),study_duration_minutes:parseInt(document.getElementById('cs').value)||50,break_duration_minutes:parseInt(document.getElementById('cb').value)||10,stream_duration_hours:parseInt(document.getElementById('ch').value)||11,stream_duration_minutes:parseInt(document.getElementById('cm').value)||59,font_size:parseInt(document.getElementById('cfs').value)||72,font_color:document.getElementById('cfc').value.trim()||'white',timer_border_width:parseInt(document.getElementById('cbw').value)||2,timer_border_color:document.getElementById('cbc').value.trim()||'black',timer_position_y:parseInt(document.getElementById('cty').value)||100,overlay_channel_name:document.getElementById('ocn').value.trim(),overlay_channel_position:document.getElementById('ocp').value,overlay_channel_fontsize:parseInt(document.getElementById('ocfs').value)||24,overlay_social:document.getElementById('os').value.trim(),overlay_social_position:document.getElementById('osp').value,overlay_social_fontsize:parseInt(document.getElementById('osfs').value)||20,overlay_session_enabled:document.getElementById('ose').value==='true',overlay_session_position:document.getElementById('ospos').value,overlay_session_fontsize:parseInt(document.getElementById('osfs2').value)||36,overlay_session_color:document.getElementById('osc').value.trim()||'white'};
+async function saveCfg(){const inf=document.getElementById('cinf').checked;const p={youtube_stream_key:document.getElementById('ck').value.trim(),study_duration_minutes:parseInt(document.getElementById('cs').value)||50,break_duration_minutes:parseInt(document.getElementById('cb').value)||10,infinite_mode:inf,stream_duration_hours:parseInt(document.getElementById('ch').value)||11,stream_duration_minutes:parseInt(document.getElementById('cm').value)||59,font_size:parseInt(document.getElementById('cfs').value)||72,font_color:document.getElementById('cfc').value.trim()||'white',timer_border_width:parseInt(document.getElementById('cbw').value)||2,timer_border_color:document.getElementById('cbc').value.trim()||'black',timer_position_y:parseInt(document.getElementById('cty').value)||100,overlay_channel_name:document.getElementById('ocn').value.trim(),overlay_channel_position:document.getElementById('ocp').value,overlay_channel_fontsize:parseInt(document.getElementById('ocfs').value)||24,overlay_social:document.getElementById('os').value.trim(),overlay_social_position:document.getElementById('osp').value,overlay_social_fontsize:parseInt(document.getElementById('osfs').value)||20,overlay_session_enabled:document.getElementById('ose').value==='true',overlay_session_position:document.getElementById('ospos').value,overlay_session_fontsize:parseInt(document.getElementById('osfs2').value)||36,overlay_session_color:document.getElementById('osc').value.trim()||'white'};
 try{const r=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});const d=await r.json();if(d.success){toast('Settings saved!','success');buildTimeline(d.config||p)}else toast('Failed','error')}catch(e){toast('Connection error','error')}}
 
 /* UTIL */

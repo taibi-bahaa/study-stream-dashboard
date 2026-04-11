@@ -58,6 +58,7 @@ def load_config(config_path):
                 cfg.get('stream_duration_hours', DEFAULT_STREAM_HOURS) * 3600
                 + cfg.get('stream_duration_minutes', DEFAULT_STREAM_MINUTES) * 60
             ),
+            'infinite': cfg.get('infinite_mode', False),
         }
     except Exception as e:
         print(f"[Timer] Warning: Could not load config '{config_path}': {e}", flush=True)
@@ -65,6 +66,7 @@ def load_config(config_path):
             'study': DEFAULT_STUDY_MINUTES * 60,
             'break': DEFAULT_BREAK_MINUTES * 60,
             'total': DEFAULT_STREAM_HOURS * 3600 + DEFAULT_STREAM_MINUTES * 60,
+            'infinite': False,
         }
 
 
@@ -111,8 +113,9 @@ def main():
     study_dur = cfg['study']
     break_dur = cfg['break']
     total_dur = cfg['total']
+    infinite = cfg['infinite']
     cycle_dur = study_dur + break_dur
-    total_cycles = max(1, int(total_dur // cycle_dur))
+    total_cycles = '∞' if infinite else max(1, int(total_dur // cycle_dur))
 
     print("─" * 50)
     print("  Pomodoro Timer Daemon (Phase 4)")
@@ -120,8 +123,12 @@ def main():
     print(f"  Study    : {study_dur // 60} min")
     print(f"  Break    : {break_dur // 60} min")
     print(f"  Cycle    : {cycle_dur // 60} min")
-    print(f"  Duration : {total_dur // 3600}h {(total_dur % 3600) // 60}m")
-    print(f"  Cycles   : {total_cycles}")
+    if infinite:
+        print(f"  Duration : ♾️  24/7 (infinite mode)")
+        print(f"  Cycles   : ∞")
+    else:
+        print(f"  Duration : {total_dur // 3600}h {(total_dur % 3600) // 60}m")
+        print(f"  Cycles   : {total_cycles}")
     print(f"  Alert    : {ALERT_DURATION}s at each transition")
     print("─" * 50, flush=True)
 
@@ -141,7 +148,7 @@ def main():
 
     # Check for resume state
     saved_elapsed = load_timer_state()
-    if saved_elapsed > 0 and saved_elapsed < total_dur:
+    if saved_elapsed > 0 and (infinite or saved_elapsed < total_dur):
         start_time = time.time() - saved_elapsed
         print(f"  ▶ Resuming from {format_time(saved_elapsed)}", flush=True)
     else:
@@ -155,16 +162,17 @@ def main():
     while True:
         now = time.time()
         elapsed = now - start_time
-        remaining = total_dur - elapsed
 
-        # Stream complete
-        if remaining <= 0:
-            atomic_write(STATUS_FILE, STATUS_TMP, "COMPLETE")
-            atomic_write(MODE_FILE, MODE_TMP, "COMPLETE")
-            open(DONE_FLAG, 'w').close()
-            clear_timer_state()  # Clean slate for next run
-            print("\n*** Stream duration reached! Shutting down. ***", flush=True)
-            break
+        # Stream complete (skip in infinite mode)
+        if not infinite:
+            remaining = total_dur - elapsed
+            if remaining <= 0:
+                atomic_write(STATUS_FILE, STATUS_TMP, "COMPLETE")
+                atomic_write(MODE_FILE, MODE_TMP, "COMPLETE")
+                open(DONE_FLAG, 'w').close()
+                clear_timer_state()  # Clean slate for next run
+                print("\n*** Stream duration reached! Shutting down. ***", flush=True)
+                break
 
         # Current position within the Pomodoro cycle
         cycle_elapsed = elapsed % cycle_dur
@@ -205,8 +213,12 @@ def main():
 
         # Stdout logging
         mode_indicator = " 🔔" if effective_mode.startswith("ALERT") else ""
+        if infinite:
+            time_info = f"⏱ {format_time(elapsed)} up"
+        else:
+            time_info = f"{format_time(remaining)} left"
         print(
-            f"[{format_time(remaining)} left | "
+            f"[{time_info} | "
             f"Cycle {current_cycle}/{total_cycles}] "
             f"→ {status_text}{mode_indicator}  [mode: {effective_mode}]",
             flush=True,
