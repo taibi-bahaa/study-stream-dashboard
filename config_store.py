@@ -46,6 +46,19 @@ DEFAULTS = {
     'overlay_session_position': 'top-right',
     'overlay_session_fontsize': 36,
     'overlay_session_color': 'white',
+    # Chat Bot
+    'bot_enabled': False,
+    'bot_study_message': '📖 Time for {study} minute Focus Round, let\'s keep it up!',
+    'bot_break_message': '☕ Time for a {break} minute break! Stretch your legs!',
+    'bot_pin_message': '📚 StudyWithMe Commands: !study to check-in | !stop to save | !time to see your hours',
+    # Ko-fi Tipping
+    'kofi_enabled': False,
+    'kofi_link': '',
+    # Tip overlay (shown during break)
+    'tip_overlay_enabled': True,
+    'tip_overlay_position': 'bottom-left',
+    'tip_overlay_fontsize': 28,
+    'tip_overlay_color': '#06b6d4',
 }
 
 

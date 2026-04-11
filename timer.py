@@ -176,7 +176,7 @@ def main():
 
         # Current position within the Pomodoro cycle
         cycle_elapsed = elapsed % cycle_dur
-        current_cycle = int(elapsed // cycle_dur) + 1
+        current_cycle = int(elapsed // cycle_dur)
 
         if cycle_elapsed < study_dur:
             base_mode = "STUDY"
@@ -208,7 +208,11 @@ def main():
         atomic_write(MODE_FILE, MODE_TMP, effective_mode)
 
         # Write session.txt (for FFmpeg session counter overlay)
-        session_text = f"{current_cycle}/{total_cycles}"
+        # In infinite mode, hide the counter entirely
+        if infinite:
+            session_text = ''
+        else:
+            session_text = f"{current_cycle}/{total_cycles}"
         atomic_write(SESSION_FILE, SESSION_TMP, session_text)
 
         # Stdout logging

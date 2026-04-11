@@ -414,6 +414,38 @@
                 <div class="ig"><label for="osfs2">Font Size</label><input type="number" id="osfs2" min="8" max="120" value="36"></div>
                 <div class="ig"><label for="osc">Color</label><input type="text" id="osc" value="white" placeholder="white, #06b6d4"></div>
 
+                <div class="sdiv">🤖 Chat Bot</div>
+                <div class="tog-row">
+                    <div>
+                        <div class="tog-label">YouTube Chat Bot</div>
+                        <div class="tog-sub">Posts transition messages and detects superchats</div>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="cbot"><span class="slider"></span></label>
+                </div>
+                <div class="ig full"><label for="cbotStudy">Study Message</label><input type="text" id="cbotStudy" placeholder="📖 Time for {study} minute Focus Round..."></div>
+                <div class="ig full"><label for="cbotBreak">Break Message</label><input type="text" id="cbotBreak" placeholder="☕ Time for a {break} minute break!..."></div>
+                <div class="ig full"><label for="cbotPin">Pin Message</label><input type="text" id="cbotPin" placeholder="📚 StudyWithMe Commands: !study..."></div>
+                <div class="ig full">
+                    <label>YouTube Authorization</label>
+                    <div style="display:flex;gap:8px;align-items:center">
+                        <button class="btn btn-p btn-sm" onclick="authYouTube()">🔐 Authorize Bot</button>
+                        <span id="yt-auth-status" style="font-size:.72rem;color:var(--t3)">Checking...</span>
+                    </div>
+                </div>
+
+                <div class="sdiv">☕ Ko-fi Tipping</div>
+                <div class="tog-row">
+                    <div>
+                        <div class="tog-label">Ko-fi Integration</div>
+                        <div class="tog-sub">Show thank-you overlay when someone tips</div>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="ckofi"><span class="slider"></span></label>
+                </div>
+                <div class="ig full"><label for="ckofiLink">Ko-fi Page URL</label><input type="text" id="ckofiLink" placeholder="https://ko-fi.com/yourusername"></div>
+                <div class="ig full" style="font-size:.68rem;color:var(--t3)">
+                    <p>Webhook URL for Ko-fi settings: <code style="color:var(--accent)">{your-domain}/api/webhook/kofi</code></p>
+                </div>
+
                 <div class="ig full" style="margin-top:6px">
                     <button class="btn btn-a btn-full" onclick="saveCfg()">💾 Save Settings</button>
                     <p style="font-size:.7rem;color:var(--t3);margin-top:8px;text-align:center">Settings apply on the next stream start / restart.</p>
@@ -634,9 +666,19 @@ document.getElementById('ose').value=c.overlay_session_enabled===false?'false':'
 document.getElementById('ospos').value=c.overlay_session_position||'top-right';
 document.getElementById('osfs2').value=c.overlay_session_fontsize||36;
 document.getElementById('osc').value=c.overlay_session_color||'white';
-buildTimeline(c)}catch(e){toast('Failed to load settings','error')}}
-async function saveCfg(){const inf=document.getElementById('cinf').checked;const p={youtube_stream_key:document.getElementById('ck').value.trim(),study_duration_minutes:parseInt(document.getElementById('cs').value)||50,break_duration_minutes:parseInt(document.getElementById('cb').value)||10,infinite_mode:inf,stream_duration_hours:parseInt(document.getElementById('ch').value)||11,stream_duration_minutes:parseInt(document.getElementById('cm').value)||59,font_size:parseInt(document.getElementById('cfs').value)||72,font_color:document.getElementById('cfc').value.trim()||'white',timer_border_width:parseInt(document.getElementById('cbw').value)||2,timer_border_color:document.getElementById('cbc').value.trim()||'black',timer_position_y:parseInt(document.getElementById('cty').value)||100,overlay_channel_name:document.getElementById('ocn').value.trim(),overlay_channel_position:document.getElementById('ocp').value,overlay_channel_fontsize:parseInt(document.getElementById('ocfs').value)||24,overlay_social:document.getElementById('os').value.trim(),overlay_social_position:document.getElementById('osp').value,overlay_social_fontsize:parseInt(document.getElementById('osfs').value)||20,overlay_session_enabled:document.getElementById('ose').value==='true',overlay_session_position:document.getElementById('ospos').value,overlay_session_fontsize:parseInt(document.getElementById('osfs2').value)||36,overlay_session_color:document.getElementById('osc').value.trim()||'white'};
+document.getElementById('cbot').checked=!!c.bot_enabled;
+document.getElementById('cbotStudy').value=c.bot_study_message||'';
+document.getElementById('cbotBreak').value=c.bot_break_message||'';
+document.getElementById('cbotPin').value=c.bot_pin_message||'';
+document.getElementById('ckofi').checked=!!c.kofi_enabled;
+document.getElementById('ckofiLink').value=c.kofi_link||'';
+buildTimeline(c);checkYtAuth()}catch(e){toast('Failed to load settings','error')}}
+async function saveCfg(){const inf=document.getElementById('cinf').checked;const p={youtube_stream_key:document.getElementById('ck').value.trim(),study_duration_minutes:parseInt(document.getElementById('cs').value)||50,break_duration_minutes:parseInt(document.getElementById('cb').value)||10,infinite_mode:inf,stream_duration_hours:parseInt(document.getElementById('ch').value)||11,stream_duration_minutes:parseInt(document.getElementById('cm').value)||59,font_size:parseInt(document.getElementById('cfs').value)||72,font_color:document.getElementById('cfc').value.trim()||'white',timer_border_width:parseInt(document.getElementById('cbw').value)||2,timer_border_color:document.getElementById('cbc').value.trim()||'black',timer_position_y:parseInt(document.getElementById('cty').value)||100,overlay_channel_name:document.getElementById('ocn').value.trim(),overlay_channel_position:document.getElementById('ocp').value,overlay_channel_fontsize:parseInt(document.getElementById('ocfs').value)||24,overlay_social:document.getElementById('os').value.trim(),overlay_social_position:document.getElementById('osp').value,overlay_social_fontsize:parseInt(document.getElementById('osfs').value)||20,overlay_session_enabled:document.getElementById('ose').value==='true',overlay_session_position:document.getElementById('ospos').value,overlay_session_fontsize:parseInt(document.getElementById('osfs2').value)||36,overlay_session_color:document.getElementById('osc').value.trim()||'white',bot_enabled:document.getElementById('cbot').checked,bot_study_message:document.getElementById('cbotStudy').value.trim(),bot_break_message:document.getElementById('cbotBreak').value.trim(),bot_pin_message:document.getElementById('cbotPin').value.trim(),kofi_enabled:document.getElementById('ckofi').checked,kofi_link:document.getElementById('ckofiLink').value.trim()};
 try{const r=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});const d=await r.json();if(d.success){toast('Settings saved!','success');buildTimeline(d.config||p)}else toast('Failed','error')}catch(e){toast('Connection error','error')}}
+
+/* YOUTUBE AUTH */
+async function authYouTube(){try{const r=await fetch('/api/auth/youtube');const d=await r.json();if(d.auth_url){window.open(d.auth_url,'_blank','width=600,height=700')}else{toast(d.error||'OAuth not configured','error')}}catch(e){toast('Connection error','error')}}
+async function checkYtAuth(){try{const r=await fetch('/api/auth/youtube/status');const d=await r.json();const el=document.getElementById('yt-auth-status');if(d.authorized){el.textContent='✅ Authorized';el.style.color='var(--ok)'}else{el.textContent='❌ Not authorized';el.style.color='var(--err)'}}catch(e){}}
 
 /* UTIL */
 let toastT=null;function toast(m,t='success'){const e=document.getElementById('toast');e.textContent=m;e.className='toast '+t;requestAnimationFrame(()=>e.classList.add('vis'));clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('vis'),4000)}

@@ -46,8 +46,10 @@ class ProcessManager:
         self._log_buffer = deque(maxlen=self.MAX_LOG_LINES)
         self._log_thread = None
         self._monitor_thread = None
+        self._watchdog_thread = None
         self._socketio = socketio
         self._start_time = None
+        self._last_log_time = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -89,6 +91,12 @@ class ProcessManager:
                 target=self._monitor_process, daemon=True, name="proc-monitor"
             )
             self._monitor_thread.start()
+
+            # Background thread: watchdog for stalled streams
+            self._watchdog_thread = threading.Thread(
+                target=self._watchdog, daemon=True, name="watchdog"
+            )
+            self._watchdog_thread.start()
 
             with self._lock:
                 self._state = StreamState.RUNNING
@@ -187,6 +195,7 @@ class ProcessManager:
             for raw_line in iter(self._process.stdout.readline, b''):
                 line = raw_line.decode('utf-8', errors='replace').rstrip('\n\r')
                 if line:
+                    self._last_log_time = time.time()
                     self._append_log(line)
         except (ValueError, OSError):
             # Pipe closed — process exited
@@ -208,6 +217,27 @@ class ProcessManager:
                     f"── Process exited on its own (code {exit_code}) ──"
                 )
                 self._emit_event('stream_stopped', {'exit_code': exit_code})
+
+    def _watchdog(self):
+        """Auto-restart stream if no log output for 60 seconds (pipe deadlock)."""
+        TIMEOUT = 60
+        while True:
+            time.sleep(10)
+            with self._lock:
+                state = self._state
+            if state != StreamState.RUNNING:
+                continue
+            if self._last_log_time and (time.time() - self._last_log_time) > TIMEOUT:
+                self._append_log(
+                    f"⚠️ WATCHDOG: No log output for {TIMEOUT}s — "
+                    f"restarting stream to recover."
+                )
+                # Force-stop, then re-start
+                self.stop_stream()
+                time.sleep(2)
+                self.start_stream()
+                break  # New start_stream creates a new watchdog thread
+
 
     # ------------------------------------------------------------------
     # Helpers

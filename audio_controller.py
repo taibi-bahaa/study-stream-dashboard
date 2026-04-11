@@ -19,6 +19,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 FIFO_PATH = '/tmp/audio_pipe'
 MODE_FILE = 'mode.txt'
@@ -153,6 +154,8 @@ def main():
     playing_alert = False
     alert_pos = 0
     last_raw_mode = 'STUDY'
+    last_volume_check = time.time()
+    config_path = args.config
 
     while True:
         print("[AudioCtrl] Waiting for FFmpeg to connect to pipe...", flush=True)
@@ -167,6 +170,29 @@ def main():
         try:
             while True:
                 raw_mode = read_mode()
+
+                # Hot-reload volume every 5 seconds
+                if time.time() - last_volume_check > 5:
+                    try:
+                        with open(config_path) as cf:
+                            new_vol = json.load(cf).get('audio_volume', 100) / 100.0
+                        if abs(new_vol - volume) > 0.001:
+                            print(f"[AudioCtrl] Volume changed: {volume:.2f}x → {new_vol:.2f}x. Restarting decoders.", flush=True)
+                            volume = new_vol
+                            try:
+                                decoder.kill()
+                            except Exception:
+                                pass
+                            decoder = start_decoder(audio_path, volume)
+                            if break_decoder:
+                                try:
+                                    break_decoder.kill()
+                                except Exception:
+                                    pass
+                                break_decoder = start_decoder(break_audio_path, volume)
+                    except Exception:
+                        pass
+                    last_volume_check = time.time()
 
                 # Detect fresh ALERT transition
                 if raw_mode.startswith('ALERT') and not last_raw_mode.startswith('ALERT'):

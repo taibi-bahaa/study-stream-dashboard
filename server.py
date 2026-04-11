@@ -7,6 +7,7 @@ Added:
   - /api/media/categorized    → groups files for mixer dropdowns
 """
 
+import json
 import os
 import subprocess
 import time
@@ -356,6 +357,145 @@ def telemetry_loop():
     while True:
         socketio.emit('telemetry', pm.get_status())
         socketio.sleep(1)
+
+# ---------------------------------------------------------------------------
+# YouTube OAuth (for Chat Bot)
+# ---------------------------------------------------------------------------
+
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '')
+GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '')
+YOUTUBE_SCOPES = ['https://www.googleapis.com/auth/youtube']
+TOKEN_FILE = os.path.join(BASE_DIR, 'config', 'youtube_tokens.json')
+
+
+@app.route('/api/auth/youtube', methods=['GET'])
+@login_required
+def youtube_auth():
+    """Start the YouTube OAuth2 flow."""
+    if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+        return jsonify({
+            'success': False,
+            'error': 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set in .env',
+        }), 400
+
+    try:
+        from google_auth_oauthlib.flow import Flow
+
+        flow = Flow.from_client_config(
+            {
+                'web': {
+                    'client_id': GOOGLE_CLIENT_ID,
+                    'client_secret': GOOGLE_CLIENT_SECRET,
+                    'auth_uri': 'https://accounts.google.com/o/oauth2/auth',
+                    'token_uri': 'https://oauth2.googleapis.com/token',
+                }
+            },
+            scopes=YOUTUBE_SCOPES,
+        )
+        # Build redirect URI from the current request
+        flow.redirect_uri = request.host_url.rstrip('/') + '/api/auth/youtube/callback'
+
+        auth_url, state = flow.authorization_url(
+            access_type='offline',
+            include_granted_scopes='true',
+            prompt='consent',
+        )
+        session['oauth_state'] = state
+        return jsonify({'success': True, 'auth_url': auth_url})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/auth/youtube/callback')
+def youtube_auth_callback():
+    """Handle the OAuth2 callback and store tokens."""
+    try:
+        from google_auth_oauthlib.flow import Flow
+
+        flow = Flow.from_client_config(
+            {
+                'web': {
+                    'client_id': GOOGLE_CLIENT_ID,
+                    'client_secret': GOOGLE_CLIENT_SECRET,
+                    'auth_uri': 'https://accounts.google.com/o/oauth2/auth',
+                    'token_uri': 'https://oauth2.googleapis.com/token',
+                }
+            },
+            scopes=YOUTUBE_SCOPES,
+            state=session.get('oauth_state'),
+        )
+        flow.redirect_uri = request.host_url.rstrip('/') + '/api/auth/youtube/callback'
+        flow.fetch_token(authorization_response=request.url)
+
+        creds = flow.credentials
+        with open(TOKEN_FILE, 'w') as f:
+            f.write(creds.to_json())
+
+        print("[Server] YouTube OAuth tokens saved.", flush=True)
+        return '<html><body><h2>✅ YouTube Bot Authorized!</h2><p>You can close this tab and return to the dashboard.</p><script>setTimeout(()=>window.close(),3000)</script></body></html>'
+    except Exception as e:
+        return f'<html><body><h2>❌ Authorization Failed</h2><p>{e}</p></body></html>', 500
+
+
+@app.route('/api/auth/youtube/status', methods=['GET'])
+@login_required
+def youtube_auth_status():
+    """Check if YouTube OAuth tokens exist."""
+    exists = os.path.exists(TOKEN_FILE)
+    return jsonify({'authorized': exists})
+
+
+# ---------------------------------------------------------------------------
+# Ko-fi Webhook
+# ---------------------------------------------------------------------------
+
+KOFI_VERIFICATION_TOKEN = os.environ.get('KOFI_VERIFICATION_TOKEN', '')
+
+
+@app.route('/api/webhook/kofi', methods=['POST'])
+def kofi_webhook():
+    """Receive Ko-fi donation webhook → show tip overlay on stream."""
+    try:
+        raw_data = request.form.get('data', '{}')
+        data = json.loads(raw_data)
+    except Exception:
+        return 'Invalid payload', 400
+
+    # Verify token if configured
+    if KOFI_VERIFICATION_TOKEN:
+        if data.get('verification_token') != KOFI_VERIFICATION_TOKEN:
+            return 'Unauthorized', 403
+
+    donor = data.get('from_name', 'Anonymous')
+    amount = data.get('amount', '')
+    currency = data.get('currency', '$')
+    msg_type = data.get('type', 'Donation')
+
+    print(f"[Ko-fi] 🎉 {msg_type} from {donor}: {currency}{amount}", flush=True)
+
+    # Write tip overlay
+    tip_text = f"🎉 Thank you {donor}! ({currency}{amount})"
+    tip_file = os.path.join(BASE_DIR, 'tip_overlay.txt')
+    tip_tmp = os.path.join(BASE_DIR, 'tip_overlay.tmp')
+    with open(tip_tmp, 'w') as f:
+        f.write(tip_text)
+    os.replace(tip_tmp, tip_file)
+
+    # Auto-clear after 45 seconds
+    def clear_tip():
+        time.sleep(45)
+        try:
+            with open(tip_tmp, 'w') as f:
+                f.write('')
+            os.replace(tip_tmp, tip_file)
+        except Exception:
+            pass
+
+    import threading
+    threading.Thread(target=clear_tip, daemon=True).start()
+
+    return 'OK', 200
+
 
 # ---------------------------------------------------------------------------
 # Helpers

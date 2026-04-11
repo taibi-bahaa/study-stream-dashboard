@@ -10,7 +10,7 @@
 echo "=== Headless Stream Orchestrator (Phase 4) ==="
 
 # Cleanup old state
-rm -f status.txt status.tmp mode.txt mode.tmp stream_done.flag /tmp/audio_pipe
+rm -f status.txt status.tmp mode.txt mode.tmp stream_done.flag /tmp/audio_pipe tip_overlay.txt tip_overlay.tmp session.txt session.tmp
 
 CONFIG_FILE="${STREAM_CONFIG:-config/settings.json}"
 
@@ -45,6 +45,11 @@ try:
         'SESSION_POS': c.get('overlay_session_position','top-right'),
         'SESSION_FS': c.get('overlay_session_fontsize',36),
         'SESSION_COLOR': c.get('overlay_session_color','white'),
+        'BOT_ENABLED': c.get('bot_enabled',False),
+        'TIP_OVERLAY_ENABLED': c.get('tip_overlay_enabled',True),
+        'TIP_OVERLAY_POS': c.get('tip_overlay_position','bottom-left'),
+        'TIP_OVERLAY_FS': c.get('tip_overlay_fontsize',28),
+        'TIP_OVERLAY_COLOR': c.get('tip_overlay_color','#06b6d4'),
     }
     for k,v in kv.items():
         print(f\"{k}='{v}'\")
@@ -82,6 +87,7 @@ echo "  Audio       : media/$PRIMARY_AUDIO @ ${AUDIO_VOLUME}%"
 echo "  Alert Sound : media/$ALERT_SOUND"
 echo "  Overlays    : channel='${OVERLAY_CHANNEL}' social='${OVERLAY_SOCIAL}'"
 echo "  Stream Key  : ****${STREAM_KEY: -4}"
+echo "  Chat Bot    : ${BOT_ENABLED:-disabled}"
 echo "─────────────────────────────────────"
 
 # ----------------------------------------------------------
@@ -136,6 +142,20 @@ build_vf() {
         VF="${VF}:borderw=2:bordercolor=black:x=${CX}:y=${CY}"
     fi
 
+    # Tip overlay (reads from tip_overlay.txt, shown during break only)
+    if [ "$TIP_OVERLAY_ENABLED" = "True" ] || [ "$TIP_OVERLAY_ENABLED" = "true" ]; then
+        local TX TY
+        case "$TIP_OVERLAY_POS" in
+            top-left)     TX="20"; TY="20" ;;
+            top-right)    TX="w-text_w-20"; TY="20" ;;
+            bottom-right) TX="w-text_w-20"; TY="h-text_h-60" ;;
+            *)            TX="20"; TY="h-text_h-60" ;;
+        esac
+        VF="${VF},drawtext=textfile=tip_overlay.txt:reload=1:fontfile=media/font.ttf"
+        VF="${VF}:fontsize=${TIP_OVERLAY_FS:-28}:fontcolor=${TIP_OVERLAY_COLOR:-white}"
+        VF="${VF}:borderw=2:bordercolor=black:x=${TX}:y=${TY}"
+    fi
+
     echo "$VF"
 }
 
@@ -157,17 +177,33 @@ TIMER_PID=$!
 python3 audio_controller.py --config "$CONFIG_FILE" &
 AUDIO_PID=$!
 
+# Chat bot (posts messages to YouTube chat, reads superchats)
+BOT_PID=""
+if [ "$BOT_ENABLED" = "True" ] || [ "$BOT_ENABLED" = "true" ]; then
+    echo "Starting chat bot daemon..."
+    python3 chat_bot.py --config "$CONFIG_FILE" &
+    BOT_PID=$!
+fi
+
+# Initialize empty tip overlay file
+touch tip_overlay.txt
+
 # Cleanup handler
-WATCHER_PID=""
 FFMPEG_PID=""
 
 cleanup() {
     echo "Cleanup: killing all child processes..."
-    [ -n "$WATCHER_PID" ] && kill "$WATCHER_PID" 2>/dev/null
+    # Kill the video switcher if running
+    [ -n "$SWITCHER_PID" ] && kill "$SWITCHER_PID" 2>/dev/null
+    # Kill FFmpeg
     [ -n "$FFMPEG_PID" ] && kill "$FFMPEG_PID" 2>/dev/null
+    # Kill bot
+    [ -n "$BOT_PID" ] && kill "$BOT_PID" 2>/dev/null
+    # Kill daemons
     kill "$TIMER_PID" "$AUDIO_PID" 2>/dev/null
     wait "$TIMER_PID" "$AUDIO_PID" 2>/dev/null
-    rm -f /tmp/audio_pipe
+    [ -n "$BOT_PID" ] && wait "$BOT_PID" 2>/dev/null
+    rm -f /tmp/audio_pipe /tmp/ffmpeg.pid tip_overlay.txt tip_overlay.tmp
     echo "Cleanup complete."
     exit 0
 }
@@ -187,27 +223,50 @@ done
 echo "Timer + Audio controller ready."
 
 # ----------------------------------------------------------
-# Segment mode watcher (kills FFmpeg on mode change)
+# Helper: get current video mode from mode.txt
 # ----------------------------------------------------------
+get_video_mode() {
+    local RAW=$(cat mode.txt 2>/dev/null || echo "STUDY")
+    case "$RAW" in
+        BREAK|ALERT_BREAK) echo "BREAK" ;;
+        *)                 echo "STUDY" ;;
+    esac
+}
+
+get_video_for_mode() {
+    local MODE="$1"
+    if [ "$SEGMENT_MODE" = true ] && [ "$MODE" = "BREAK" ]; then
+        echo "media/$BREAK_VIDEO"
+    else
+        echo "media/$PRIMARY_VIDEO"
+    fi
+}
+
+# ----------------------------------------------------------
+# Video switcher (monitors mode.txt, kills FFmpeg via PID file)
+# ----------------------------------------------------------
+SWITCHER_PID=""
 if [ "$SEGMENT_MODE" = true ]; then
-    echo "Starting segment mode watcher..."
+    echo "Starting video switcher (segment mode)..."
     (
         LAST_VID_MODE=""
         while true; do
-            RAW=$(cat mode.txt 2>/dev/null || echo "STUDY")
-            case "$RAW" in
-                STUDY|ALERT_STUDY) VID_MODE="STUDY" ;;
-                *) VID_MODE="BREAK" ;;
-            esac
+            VID_MODE=$(get_video_mode)
             if [ -n "$LAST_VID_MODE" ] && [ "$VID_MODE" != "$LAST_VID_MODE" ]; then
-                echo "[Watcher] Video switch: $LAST_VID_MODE → $VID_MODE"
-                [ -n "$FFMPEG_PID" ] && kill "$FFMPEG_PID" 2>/dev/null
+                echo "[Switcher] Video switch: $LAST_VID_MODE → $VID_MODE"
+                # Kill FFmpeg via PID file (works across subshells)
+                if [ -f /tmp/ffmpeg.pid ]; then
+                    PID_TO_KILL=$(cat /tmp/ffmpeg.pid 2>/dev/null)
+                    if [ -n "$PID_TO_KILL" ] && kill -0 "$PID_TO_KILL" 2>/dev/null; then
+                        kill "$PID_TO_KILL" 2>/dev/null
+                    fi
+                fi
             fi
             LAST_VID_MODE="$VID_MODE"
             sleep 1
         done
     ) &
-    WATCHER_PID=$!
+    SWITCHER_PID=$!
 fi
 
 # ----------------------------------------------------------
@@ -216,18 +275,11 @@ fi
 while true; do
     [ -f "stream_done.flag" ] && echo "Done flag. Exiting." && break
 
-    # Choose video source
-    if [ "$SEGMENT_MODE" = true ]; then
-        CUR_MODE=$(cat mode.txt 2>/dev/null || echo "STUDY")
-        case "$CUR_MODE" in
-            BREAK|ALERT_BREAK) CURRENT_VIDEO="media/$BREAK_VIDEO" ;;
-            *) CURRENT_VIDEO="media/$PRIMARY_VIDEO" ;;
-        esac
-    else
-        CURRENT_VIDEO="media/$PRIMARY_VIDEO"
-    fi
+    # Pick the correct video source based on current mode
+    CUR_VID_MODE=$(get_video_mode)
+    CURRENT_VIDEO=$(get_video_for_mode "$CUR_VID_MODE")
 
-    echo "▶️  FFmpeg: video=$CURRENT_VIDEO"
+    echo "▶️  FFmpeg: video=$CURRENT_VIDEO (mode=$CUR_VID_MODE)"
 
     # -map 0:v:0  → ONLY video from the .mp4 (strips embedded audio)
     # -map 1:a:0  → ONLY audio from the FIFO pipe
@@ -243,18 +295,28 @@ while true; do
         -f flv "rtmp://a.rtmp.youtube.com/live2/${STREAM_KEY}" &
 
     FFMPEG_PID=$!
+    # Write PID to file so the switcher can kill it across subshell boundary
+    echo "$FFMPEG_PID" > /tmp/ffmpeg.pid
+
     wait "$FFMPEG_PID"
+    EXIT_CODE=$?
     FFMPEG_PID=""
+    rm -f /tmp/ffmpeg.pid
 
     [ -f "stream_done.flag" ] && echo "Stream timeline complete." && break
 
+    # FFmpeg exited — determine why and how to proceed
     if [ "$SEGMENT_MODE" = true ]; then
-        sleep 0.5
+        # Video switch — restart immediately with new video
+        echo "[Main] FFmpeg exited (code $EXIT_CODE). Switching video segment..."
+        sleep 0.3
     else
-        echo "Reconnecting in 3s..."
+        # Unexpected exit — reconnect after short delay
+        echo "[Main] FFmpeg exited (code $EXIT_CODE). Reconnecting in 3s..."
         sleep 3
     fi
 done
 
 wait "$TIMER_PID" "$AUDIO_PID" 2>/dev/null
 echo "=== Stream finished. VOD processing begins on YouTube. ==="
+
