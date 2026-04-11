@@ -310,15 +310,25 @@
         <!-- ROW 4: Preview -->
         <div class="card fw">
             <div class="ct"><span><span class="cti">🎬</span>Stream Preview</span></div>
-            <div class="preview-area">
-                <div class="preview-controls">
+            <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap">
+                <div style="display:flex;flex-direction:column;gap:10px;min-width:180px">
                     <button class="btn btn-p" id="prev-btn" onclick="genPreview()">⚡ Generate Preview</button>
-                    <p style="font-size:.72rem;color:var(--t3)">Renders a 5-second clip using your current settings, overlays, and media.</p>
-                    <div class="preview-spinner" id="prev-spin">⏳ Generating preview...</div>
+                    <p style="font-size:.72rem;color:var(--t3)">Generates two 5-second clips — Study mode and Break mode — using your current settings.</p>
+                    <div class="preview-spinner" id="prev-spin">⏳ Generating previews...</div>
                 </div>
-                <div class="preview-video">
-                    <div class="preview-placeholder" id="prev-ph">Click "Generate Preview" to see your stream</div>
-                    <video id="prev-vid" controls></video>
+                <div style="flex:1;min-width:250px">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                        <span class="badge" style="background:var(--accent-d);color:var(--accent)">📖 STUDY</span>
+                    </div>
+                    <div class="preview-placeholder" id="prev-ph-s">Study preview will appear here</div>
+                    <video id="prev-vid-s" controls style="width:100%;border-radius:var(--rs);border:1px solid var(--bdr);background:#000;display:none"></video>
+                </div>
+                <div style="flex:1;min-width:250px">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                        <span class="badge" style="background:var(--ok-d);color:var(--ok)">☕ BREAK</span>
+                    </div>
+                    <div class="preview-placeholder" id="prev-ph-b">Break preview will appear here</div>
+                    <video id="prev-vid-b" controls style="width:100%;border-radius:var(--rs);border:1px solid var(--bdr);background:#000;display:none"></video>
                 </div>
             </div>
         </div>
@@ -492,9 +502,18 @@ if(!p.primary_video){toast('Select a study video','error');return}if(!p.primary_
 try{const r=await fetch('/api/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});const d=await r.json();if(d.success){toast('Mix applied!','success');buildTimeline(d.config||p)}else toast('Failed','error')}catch(e){toast('Connection error','error')}}
 
 /* PREVIEW */
-async function genPreview(){const btn=document.getElementById('prev-btn'),spin=document.getElementById('prev-spin'),ph=document.getElementById('prev-ph'),vid=document.getElementById('prev-vid');
-btn.disabled=true;spin.style.display='block';ph.style.display='flex';vid.classList.remove('show');
-try{const r=await fetch('/api/stream/preview',{method:'POST'});const d=await r.json();if(d.success){vid.src=d.url;vid.classList.add('show');ph.style.display='none';vid.play().catch(()=>{})}else{toast(d.error||'Preview failed','error')}}catch(e){toast('Connection error','error')}
+async function genPreview(){
+const btn=document.getElementById('prev-btn'),spin=document.getElementById('prev-spin');
+const phS=document.getElementById('prev-ph-s'),vidS=document.getElementById('prev-vid-s');
+const phB=document.getElementById('prev-ph-b'),vidB=document.getElementById('prev-vid-b');
+btn.disabled=true;spin.style.display='block';
+phS.style.display='flex';vidS.style.display='none';
+phB.style.display='flex';vidB.style.display='none';
+try{const r=await fetch('/api/stream/preview',{method:'POST'});const d=await r.json();
+if(d.success){
+vidS.src=d.study_url;vidS.style.display='block';phS.style.display='none';vidS.play().catch(()=>{});
+vidB.src=d.break_url;vidB.style.display='block';phB.style.display='none';vidB.play().catch(()=>{});
+}else{toast(d.error||'Preview failed','error')}}catch(e){toast('Connection error','error')}
 btn.disabled=false;spin.style.display='none'}
 
 /* LOGS */

@@ -153,103 +153,105 @@ def stream_logs():
 @app.route('/api/stream/preview', methods=['POST'])
 @login_required
 def stream_preview():
-    """Generate a 5-second preview clip using the current settings."""
+    """Generate two 5-second preview clips: Study mode + Break mode."""
     cfg = config_store.load()
-    video_path = os.path.join(MEDIA_DIR, cfg.get('primary_video', 'loop.mp4'))
-    audio_path = os.path.join(MEDIA_DIR, cfg.get('primary_audio', 'rain.mp3'))
     font_path = os.path.join(MEDIA_DIR, 'font.ttf')
-    preview_path = os.path.join(STATIC_DIR, 'preview.mp4')
 
-    if not os.path.exists(video_path):
-        return jsonify({'success': False, 'error': f"Video not found: {cfg.get('primary_video')}"}), 400
-
-    # Write a sample status.txt for the preview
-    sample_status = os.path.join(BASE_DIR, 'preview_status.txt')
-    with open(sample_status, 'w') as f:
-        f.write(f"STUDY: {cfg.get('study_duration_minutes', 50):02d}:00")
-
-    # Write a sample session.txt for the preview
+    # Compute total cycles for session counter
     total_dur = cfg.get('stream_duration_hours', 11) * 3600 + cfg.get('stream_duration_minutes', 59) * 60
-    cycle_dur = (cfg.get('study_duration_minutes', 50) + cfg.get('break_duration_minutes', 10)) * 60
-    total_cycles = max(1, int(total_dur // cycle_dur))
-    sample_session = os.path.join(BASE_DIR, 'preview_session.txt')
-    with open(sample_session, 'w') as f:
+    cycle_dur_s = (cfg.get('study_duration_minutes', 50) + cfg.get('break_duration_minutes', 10)) * 60
+    total_cycles = max(1, int(total_dur // cycle_dur_s))
+
+    # ---------- STUDY PREVIEW ----------
+    study_video = os.path.join(MEDIA_DIR, cfg.get('primary_video', 'loop.mp4'))
+    study_audio = os.path.join(MEDIA_DIR, cfg.get('primary_audio', 'rain.mp3'))
+    if not os.path.exists(study_video):
+        return jsonify({'success': False, 'error': f"Study video not found: {cfg.get('primary_video')}"}), 400
+
+    study_status = os.path.join(BASE_DIR, 'preview_study_status.txt')
+    study_session = os.path.join(BASE_DIR, 'preview_study_session.txt')
+    with open(study_status, 'w') as f:
+        f.write(f"STUDY: {cfg.get('study_duration_minutes', 50):02d}:00")
+    with open(study_session, 'w') as f:
         f.write(f"1/{total_cycles}")
 
-    # Build VF chain
-    vf = (
-        f"drawtext=textfile={sample_status}:fontfile={font_path}"
-        f":fontsize={cfg.get('font_size', 72)}"
-        f":fontcolor={cfg.get('font_color', 'white')}"
-        f":borderw={cfg.get('timer_border_width', 2)}"
-        f":bordercolor={cfg.get('timer_border_color', 'black')}"
-        f":x=(w-text_w)/2:y={cfg.get('timer_position_y', 100)}"
-    )
+    study_vf = _build_preview_vf(cfg, font_path, study_status, study_session)
+    study_path = os.path.join(STATIC_DIR, 'preview_study.mp4')
 
-    # Channel overlay
-    ch = cfg.get('overlay_channel_name', '')
-    if ch:
-        cx, cy = _overlay_xy(cfg.get('overlay_channel_position', 'bottom-left'))
-        vf += (
-            f",drawtext=text='{ch}':fontfile={font_path}"
-            f":fontsize={cfg.get('overlay_channel_fontsize', 24)}"
-            f":fontcolor=white:borderw=1:bordercolor=black:x={cx}:y={cy}"
-        )
-
-    # Social overlay
-    so = cfg.get('overlay_social', '')
-    if so:
-        sx, sy = _overlay_xy(cfg.get('overlay_social_position', 'bottom-right'))
-        vf += (
-            f",drawtext=text='{so}':fontfile={font_path}"
-            f":fontsize={cfg.get('overlay_social_fontsize', 20)}"
-            f":fontcolor=white@0.8:borderw=1:bordercolor=black@0.5:x={sx}:y={sy}"
-        )
-
-    # Session counter overlay
-    if cfg.get('overlay_session_enabled', True):
-        scx, scy = _overlay_xy(cfg.get('overlay_session_position', 'top-right'))
-        sc_color = cfg.get('overlay_session_color', 'white')
-        vf += (
-            f",drawtext=textfile={sample_session}:fontfile={font_path}"
-            f":fontsize={cfg.get('overlay_session_fontsize', 36)}"
-            f":fontcolor={sc_color}:borderw=2:bordercolor=black:x={scx}:y={scy}"
-        )
-
-    cmd = [
-        'ffmpeg', '-y', '-v', 'error',
-        '-i', video_path,
-    ]
-    if os.path.exists(audio_path):
-        cmd.extend(['-i', audio_path, '-map', '0:v:0', '-map', '1:a:0'])
-        cmd.extend(['-af', f"volume={cfg.get('audio_volume', 100) / 100.0}"])
-    cmd.extend([
-        '-vf', vf,
+    study_cmd = ['ffmpeg', '-y', '-v', 'error', '-i', study_video]
+    if os.path.exists(study_audio):
+        study_cmd.extend(['-i', study_audio, '-map', '0:v:0', '-map', '1:a:0'])
+        study_cmd.extend(['-af', f"volume={cfg.get('audio_volume', 100) / 100.0}"])
+    study_cmd.extend([
+        '-vf', study_vf,
         '-c:v', 'libx264', '-preset', 'ultrafast',
         '-c:a', 'aac', '-b:a', '128k',
-        '-t', '5',
-        '-pix_fmt', 'yuv420p',
-        preview_path,
+        '-t', '5', '-pix_fmt', 'yuv420p',
+        study_path,
     ])
 
-    try:
-        result = subprocess.run(cmd, capture_output=True, timeout=60)
-        if result.returncode != 0:
-            err = result.stderr.decode()[:500]
-            return jsonify({'success': False, 'error': f'FFmpeg error: {err}'}), 500
-    except subprocess.TimeoutExpired:
-        return jsonify({'success': False, 'error': 'Preview generation timed out'}), 500
+    # ---------- BREAK PREVIEW ----------
+    break_vid = cfg.get('break_video', '') or cfg.get('primary_video', 'loop.mp4')
+    break_video = os.path.join(MEDIA_DIR, break_vid)
+    break_aud = cfg.get('break_audio', '')
+    break_audio = os.path.join(MEDIA_DIR, break_aud) if break_aud else ''
+
+    if not os.path.exists(break_video):
+        break_video = study_video  # Fallback
+
+    break_status = os.path.join(BASE_DIR, 'preview_break_status.txt')
+    break_session = os.path.join(BASE_DIR, 'preview_break_session.txt')
+    with open(break_status, 'w') as f:
+        f.write(f"BREAK: {cfg.get('break_duration_minutes', 10):02d}:00")
+    with open(break_session, 'w') as f:
+        f.write(f"1/{total_cycles}")
+
+    break_vf = _build_preview_vf(cfg, font_path, break_status, break_session)
+    break_path = os.path.join(STATIC_DIR, 'preview_break.mp4')
+
+    break_cmd = ['ffmpeg', '-y', '-v', 'error', '-i', break_video]
+    if break_audio and os.path.exists(break_audio):
+        break_cmd.extend(['-i', break_audio, '-map', '0:v:0', '-map', '1:a:0'])
+        break_cmd.extend(['-af', f"volume={cfg.get('audio_volume', 100) / 100.0}"])
+    else:
+        # Silent break — generate silent audio
+        break_cmd.extend([
+            '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo',
+            '-map', '0:v:0', '-map', '1:a:0', '-shortest',
+        ])
+    break_cmd.extend([
+        '-vf', break_vf,
+        '-c:v', 'libx264', '-preset', 'ultrafast',
+        '-c:a', 'aac', '-b:a', '128k',
+        '-t', '5', '-pix_fmt', 'yuv420p',
+        break_path,
+    ])
+
+    # ---------- RUN BOTH ----------
+    errors = []
+    for label, cmd in [('Study', study_cmd), ('Break', break_cmd)]:
+        try:
+            result = subprocess.run(cmd, capture_output=True, timeout=60)
+            if result.returncode != 0:
+                errors.append(f"{label}: {result.stderr.decode()[:300]}")
+        except subprocess.TimeoutExpired:
+            errors.append(f"{label}: timed out")
 
     # Cleanup temp files
-    for tmp in (sample_status, sample_session):
+    for tmp in (study_status, study_session, break_status, break_session):
         try:
             os.remove(tmp)
         except Exception:
             pass
 
+    if errors:
+        return jsonify({'success': False, 'error': ' | '.join(errors)}), 500
+
+    ts = int(time.time())
     return jsonify({
         'success': True,
-        'url': f'/static/preview.mp4?t={int(time.time())}',
+        'study_url': f'/static/preview_study.mp4?t={ts}',
+        'break_url': f'/static/preview_break.mp4?t={ts}',
     })
 
 # ---------------------------------------------------------------------------
@@ -358,6 +360,42 @@ def telemetry_loop():
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _build_preview_vf(cfg, font_path, status_path, session_path):
+    """Build the VF filter chain for a preview clip."""
+    vf = (
+        f"drawtext=textfile={status_path}:fontfile={font_path}"
+        f":fontsize={cfg.get('font_size', 72)}"
+        f":fontcolor={cfg.get('font_color', 'white')}"
+        f":borderw={cfg.get('timer_border_width', 2)}"
+        f":bordercolor={cfg.get('timer_border_color', 'black')}"
+        f":x=(w-text_w)/2:y={cfg.get('timer_position_y', 100)}"
+    )
+    ch = cfg.get('overlay_channel_name', '')
+    if ch:
+        cx, cy = _overlay_xy(cfg.get('overlay_channel_position', 'bottom-left'))
+        vf += (
+            f",drawtext=text='{ch}':fontfile={font_path}"
+            f":fontsize={cfg.get('overlay_channel_fontsize', 24)}"
+            f":fontcolor=white:borderw=1:bordercolor=black:x={cx}:y={cy}"
+        )
+    so = cfg.get('overlay_social', '')
+    if so:
+        sx, sy = _overlay_xy(cfg.get('overlay_social_position', 'bottom-right'))
+        vf += (
+            f",drawtext=text='{so}':fontfile={font_path}"
+            f":fontsize={cfg.get('overlay_social_fontsize', 20)}"
+            f":fontcolor=white@0.8:borderw=1:bordercolor=black@0.5:x={sx}:y={sy}"
+        )
+    if cfg.get('overlay_session_enabled', True):
+        scx, scy = _overlay_xy(cfg.get('overlay_session_position', 'top-right'))
+        sc_color = cfg.get('overlay_session_color', 'white')
+        vf += (
+            f",drawtext=textfile={session_path}:fontfile={font_path}"
+            f":fontsize={cfg.get('overlay_session_fontsize', 36)}"
+            f":fontcolor={sc_color}:borderw=2:bordercolor=black:x={scx}:y={scy}"
+        )
+    return vf
 
 def _human_size(n):
     for u in ('B', 'KB', 'MB', 'GB'):
