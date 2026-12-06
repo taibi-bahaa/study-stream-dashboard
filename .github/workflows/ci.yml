@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Syntax check Python and Bash scripts
+        run: |
+          python -m py_compile server.py timer.py config_store.py audio_controller.py process_manager.py chat_bot.py
+          bash -n stream.sh
+      - name: Run unit and API tests
+        run: python -m unittest discover -s tests -v

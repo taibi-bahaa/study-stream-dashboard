@@ -20,7 +20,7 @@ CONFIG_FILE="${STREAM_CONFIG:-config/settings.json}"
 if [ -f "$CONFIG_FILE" ]; then
     echo "Loading config from $CONFIG_FILE..."
     eval "$(python3 -c "
-import json, sys
+import json, shlex, sys
 try:
     c = json.load(open('$CONFIG_FILE'))
     kv = {
@@ -52,9 +52,9 @@ try:
         'TIP_OVERLAY_COLOR': c.get('tip_overlay_color','#06b6d4'),
     }
     for k,v in kv.items():
-        print(f\"{k}='{v}'\")
+        print(f'{k}={shlex.quote(str(v))}')
 except Exception as e:
-    print(f'echo \"Config error: {e}\"', file=sys.stderr)
+    print(f'echo {shlex.quote(f\"Config error: {e}\")}', file=sys.stderr)
 " 2>/dev/null)"
 fi
 

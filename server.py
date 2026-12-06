@@ -7,6 +7,7 @@ Added:
   - /api/media/categorized    → groups files for mixer dropdowns
 """
 
+import hmac
 import json
 import os
 import subprocess
@@ -78,9 +79,12 @@ def login():
     data = request.get_json()
     if not data:
         return jsonify({'success': False, 'error': 'No data'}), 401
-    pw_ok = data.get('password') == DASHBOARD_PASSWORD
+    pw_ok = hmac.compare_digest(str(data.get('password', '')), DASHBOARD_PASSWORD)
     if ADMIN_EMAIL:
-        em_ok = data.get('email', '').strip().lower() == ADMIN_EMAIL.strip().lower()
+        em_ok = hmac.compare_digest(
+            str(data.get('email', '')).strip().lower(),
+            ADMIN_EMAIL.strip().lower(),
+        )
         if not (em_ok and pw_ok):
             return jsonify({'success': False, 'error': 'Invalid credentials'}), 401
     else:
@@ -463,7 +467,7 @@ def kofi_webhook():
 
     # Verify token if configured
     if KOFI_VERIFICATION_TOKEN:
-        if data.get('verification_token') != KOFI_VERIFICATION_TOKEN:
+        if not hmac.compare_digest(str(data.get('verification_token', '')), KOFI_VERIFICATION_TOKEN):
             return 'Unauthorized', 403
 
     donor = data.get('from_name', 'Anonymous')
@@ -477,7 +481,7 @@ def kofi_webhook():
     tip_text = f"🎉 Thank you {donor}! ({currency}{amount})"
     tip_file = os.path.join(BASE_DIR, 'tip_overlay.txt')
     tip_tmp = os.path.join(BASE_DIR, 'tip_overlay.tmp')
-    with open(tip_tmp, 'w') as f:
+    with open(tip_tmp, 'w', encoding='utf-8') as f:
         f.write(tip_text)
     os.replace(tip_tmp, tip_file)
 
@@ -485,7 +489,7 @@ def kofi_webhook():
     def clear_tip():
         time.sleep(45)
         try:
-            with open(tip_tmp, 'w') as f:
+            with open(tip_tmp, 'w', encoding='utf-8') as f:
                 f.write('')
             os.replace(tip_tmp, tip_file)
         except Exception:

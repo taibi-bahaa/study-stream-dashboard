@@ -4,19 +4,31 @@ media/
 
 # Environment secrets
 .env
+.env.*
+!.env.example
 
-# Python cache
+# Python cache & virtual environments
 __pycache__/
 *.pyc
+.pytest_cache/
+.venv/
+venv/
 
 # Runtime state files
 status.txt
 mode.txt
+session.txt
+tip_overlay.txt
 stream_done.flag
 preview_status.txt
+preview_*_status.txt
+preview_*_session.txt
+*.tmp
 
 # Config persisted via Docker volume
 config/
 
-# Preview output
+# Preview outputs
 static/preview.mp4
+static/preview_study.mp4
+static/preview_break.mp4

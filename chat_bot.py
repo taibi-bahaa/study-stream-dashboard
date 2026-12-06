@@ -35,7 +35,7 @@ TIP_DISPLAY_SECS = 45    # How long to show a tip on screen
 
 def atomic_write(filepath, tmppath, content):
     """Write content atomically via tmp rename."""
-    with open(tmppath, 'w') as f:
+    with open(tmppath, 'w', encoding='utf-8') as f:
         f.write(content)
     os.replace(tmppath, filepath)
 
